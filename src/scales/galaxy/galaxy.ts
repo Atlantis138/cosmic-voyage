@@ -420,7 +420,7 @@ export class GalaxyModule implements SceneModule {
         kind: 'neb',
         pr: 5.5,
         pos: absPos(this.engine, p),
-        rule: (_ctx, d) => this.nebOn() && (this.dSun() < 600 || d < obj),
+        rule: (ctx, d) => this.nebOn() && (ctx.s > 0.3 || ctx.fly) && (this.dSun() < 600 || d < obj),
         go: () => goTo(this.engine, () => this.engine.toLocal(p), Math.max(30, n[4] * 2.5)),
       });
     });
@@ -538,8 +538,13 @@ export class GalaxyModule implements SceneModule {
   };
 
   // ---------------- per frame ----------------
+  /** in the automatic mode the naked-eye sky near the Sun ignores the settings meant for the wide views */
+  private get autoEye(): boolean {
+    return this.eye && this.store.get().bright === 'auto';
+  }
+
   private sigGain(L: GLayer, eye: boolean): number {
-    const t = this.store.get().sig;
+    const t = eye && this.autoEye ? 0 : this.store.get().sig;
     return (eye ? 1 : L.emph || 1) * (L.tracer ? 1000 ** (t * L.tracer) : 10 ** -t);
   }
 
@@ -550,7 +555,8 @@ export class GalaxyModule implements SceneModule {
 
   /** naked-eye limiting magnitude: 6.5 under a dark sky, deeper as the view widens (an exposure) */
   mlim(s: number): number {
-    return 6.5 + 2.5 * this.store.get().exposure + 5 * Math.log10(Math.max(1, s / 2));
+    const ex = this.store.get().exposure;
+    return 6.5 + 2.5 * (this.autoEye ? Math.min(0, ex) : ex) + 5 * Math.log10(Math.max(1, s / 2));
   }
 
   private applyGains(ctx: FrameContext) {

@@ -14,6 +14,7 @@ import {
   PerspectiveCamera,
   PlaneGeometry,
   Scene,
+  ShaderChunk,
   ShaderMaterial,
   Vector3,
   WebGLRenderer,
@@ -39,6 +40,11 @@ class DepthCamera extends PerspectiveCamera {
 }
 
 const FAR = 1e13;
+
+// The scaled projection has -1/near where three's shaders look for -1 to tell a perspective projection from an
+// orthographic one (and then fall back to linear depth): test the sign instead.
+ShaderChunk.common = ShaderChunk.common.replace('return m[ 2 ][ 3 ] == - 1.0;', 'return m[ 2 ][ 3 ] < 0.0;');
+if (!ShaderChunk.common.includes('m[ 2 ][ 3 ] < 0.0')) console.warn('three: isPerspectiveMatrix patch not applied');
 
 export interface FrameContext {
   now: number;

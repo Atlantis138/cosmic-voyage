@@ -28,7 +28,7 @@ import { CMB_NAME, MW_NAME, VIEWS, ZOA_NAME } from '../../content/strings/zh/cos
 import { galacticToHelio, radecToHelio, SUN } from '../../engine/core/frames';
 import { Store } from '../../engine/core/store';
 import { D2R, smoothstep } from '../../engine/core/units';
-import { type LayerSpec, type PartManifest, PointDataset } from '../../engine/data/pointCloud';
+import { type LayerSpec, PointDataset } from '../../engine/data/pointCloud';
 import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
 import { rampTexture } from '../../engine/render/ramps';
 import { absPos, goTo, type NamedView, PC_LY, sph } from '../common';

@@ -73,6 +73,8 @@ export class App {
     e.add(this.neighbourhood);
     e.add(this.galaxy);
     e.add(this.cosmic);
+    // place the planets for the current time now, so the first view can be framed on them
+    this.solar.advance(e.clock);
     // the solar system and the neighbourhood need no catalogue to be shown: their views exist from the start
     const sv = solarViewSpecs(this.solar);
     const solarLook = () =>
@@ -97,7 +99,14 @@ export class App {
       });
   }
 
-  async load() {
+  private loading: Promise<void> | null = null;
+
+  load(): Promise<void> {
+    this.loading ??= this.loadAll();
+    return this.loading;
+  }
+
+  private async loadAll() {
     const jobs = [
       this.galaxy.load().then(() => {
         for (const v of this.galaxy.views)
@@ -135,7 +144,11 @@ export class App {
 
   goView(id: string, instant = false) {
     const v = this.view(id);
-    if (!v) return;
+    if (!v) {
+      // not loaded yet: go when it is
+      this.loading?.then(() => this.view(id) && this.goView(id, instant));
+      return;
+    }
     this.show(v, instant);
     this.caption.set({ kicker: SCALE_NAMES[v.scale], title: v.name, text: v.text, tour: undefined });
   }
@@ -156,6 +169,9 @@ export class App {
     const st = GRAND_TOUR[i];
     const v = this.view(st.view);
     if (v) this.show(v, false);
+    else
+      this.loading?.then(() => this.caption.get().tour?.i === i && this.view(st.view) && this.show(this.view(st.view)!, false));
+    history.replaceState(null, '', `#tour-${i + 1}`);
     this.caption.set({ kicker: st.rung || '', title: st.title, text: st.text, tour: { i, n: GRAND_TOUR.length } });
   }
 

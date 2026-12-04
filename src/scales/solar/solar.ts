@@ -532,7 +532,7 @@ export class SolarModule implements SceneModule {
       t.anisotropy = 4;
       const m = b.mesh.material as MeshLambertMaterial;
       m.map = t;
-      m.color.set(b.def.kind === 'star' ? new Color(4, 3.6, 3.0) : 0xffffff);
+      m.color.set(b.def.kind === 'star' ? new Color(2.6, 6.5, 22) : 0xffffff);
       m.needsUpdate = true;
       b.texState = 2;
       this.engine.dirty();
