@@ -1,0 +1,44 @@
+---
+import { getCollection, render } from 'astro:content';
+import Site from '../../layouts/Site.astro';
+
+export async function getStaticPaths() {
+  const all = (await getCollection('articles')).sort((a, b) => a.data.order - b.data.order);
+  const slug = (id: string) => id.replace(/^\d+-/, '');
+  return all.map((entry, i) => ({
+    params: { slug: slug(entry.id) },
+    props: {
+      entry,
+      prev: i > 0 ? { slug: slug(all[i - 1].id), title: all[i - 1].data.title } : null,
+      next: i + 1 < all.length ? { slug: slug(all[i + 1].id), title: all[i + 1].data.title } : null,
+    },
+  }));
+}
+
+const { entry, prev, next } = Astro.props;
+const { Content } = await render(entry);
+const base = import.meta.env.BASE_URL;
+---
+
+<Site title={entry.data.title} description={entry.data.summary}>
+  <article>
+    <div class="kicker">认知之路 · {entry.data.rung}</div>
+    <h1>{entry.data.title}</h1>
+    <p class="lead">{entry.data.summary}</p>
+    <Content />
+  </article>
+  {
+    entry.data.view && (
+      <div class="open-view">
+        <span>在三维漫游器中查看本篇的内容。</span>
+        <a class="btn primary" href={`${base}explore/#${entry.data.view}`}>
+          打开漫游器
+        </a>
+      </div>
+    )
+  }
+  <nav class="pager">
+    <span>{prev && <a href={`${base}learn/${prev.slug}/`}>← {prev.title}</a>}</span>
+    <span>{next && <a href={`${base}learn/${next.slug}/`}>{next.title} →</a>}</span>
+  </nav>
+</Site>

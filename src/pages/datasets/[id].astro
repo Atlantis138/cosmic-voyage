@@ -1,0 +1,46 @@
+---
+import { getCollection, render } from 'astro:content';
+import Site from '../../layouts/Site.astro';
+import { SITE } from '../../content/strings/zh/site';
+
+export async function getStaticPaths() {
+  const ds = await getCollection('datasets');
+  return ds.map((entry) => ({ params: { id: entry.data.id }, props: { entry } }));
+}
+const { entry } = Astro.props;
+const { Content } = await render(entry);
+const d = entry.data;
+const base = import.meta.env.BASE_URL;
+---
+
+<Site title={d.title} description={d.summary}>
+  <div class="kicker"><a href={`${base}datasets/`}>数据集</a></div>
+  <h1><span class={`tag ${d.kind}`}>{SITE.kind[d.kind]}</span>{d.title}</h1>
+  <p class="lead">{d.summary}</p>
+  {
+    d.data && (
+      <p class="dim">
+        当前版本 <code>{d.data.version}</code>，文件位于 <code>{`${base}data/${d.id}/${d.data.version}/`}</code>
+      </p>
+    )
+  }
+  <h2>来源与许可</h2>
+  <table>
+    <thead><tr><th>来源</th><th>许可</th></tr></thead>
+    <tbody>
+      {
+        d.sources.map((s) => (
+          <tr>
+            <td>
+              <a href={s.url}>{s.cite}</a>
+            </td>
+            <td>{s.license}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+  <article>
+    <Content />
+  </article>
+</Site>

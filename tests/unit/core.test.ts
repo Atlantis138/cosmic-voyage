@@ -1,0 +1,86 @@
+import { Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import { AnchorTree } from '../../src/engine/core/anchors';
+import { eclipticToFrame, galacticToHelio, radecToHelio } from '../../src/engine/core/frames';
+import { Store } from '../../src/engine/core/store';
+import { dateToJd, jdToDate } from '../../src/engine/core/time';
+import { AU, J2000, KM, LY } from '../../src/engine/core/units';
+
+describe('units', () => {
+  it('relate the astronomical unit, the kilometre and the light year to the parsec', () => {
+    expect(1 / AU).toBeCloseTo(206_264.806, 3);
+    expect(AU / KM).toBeCloseTo(149_597_870.7, 1);
+    expect(1 / LY).toBeCloseTo(3.26156, 4);
+  });
+});
+
+describe('frames', () => {
+  const dir = (v: Vector3) => v.clone().normalize();
+  it('puts the north Galactic pole on +Y', () => {
+    const p = dir(radecToHelio(192.85948, 27.12825, 1));
+    expect(p.y).toBeGreaterThan(1 - 1e-9);
+  });
+  it('puts the Galactic centre on +X (from the Sun)', () => {
+    const p = dir(radecToHelio(266.40499, -28.93617, 1));
+    const gc = galacticToHelio(0, 0, 1);
+    expect(p.dot(gc)).toBeGreaterThan(Math.cos((0.1 * Math.PI) / 180));
+    expect(gc.x).toBeCloseTo(1, 12);
+  });
+  it('agrees on the ecliptic north pole (RA 18h, Dec 66.56°)', () => {
+    const a = dir(eclipticToFrame(0, 0, 1));
+    const b = dir(radecToHelio(270, 66.560709, 1));
+    expect(a.dot(b)).toBeGreaterThan(1 - 1e-9);
+  });
+  it('is a rotation (lengths and right-handedness preserved)', () => {
+    const x = eclipticToFrame(1, 0, 0);
+    const y = eclipticToFrame(0, 1, 0);
+    const z = eclipticToFrame(0, 0, 1);
+    expect(x.length()).toBeCloseTo(1, 12);
+    expect(new Vector3().crossVectors(x, y).dot(z)).toBeCloseTo(1, 12);
+  });
+});
+
+describe('anchors', () => {
+  const t = new AnchorTree();
+  t.add('sun', 'gc', new Vector3(-8122, 20.8, 0), 1.5);
+  t.add('earth', 'sun', new Vector3(AU, 0, 0), 0);
+  t.add('moon', 'earth', new Vector3(384_400 * KM, 0, 0), 0);
+  it('keeps local offsets exact, whatever the distance from the Galactic centre', () => {
+    const v = t.relative(t.get('moon'), t.get('earth'));
+    expect(v.x).toBe(384_400 * KM);
+    // moon relative to sun: summed locally, so the Earth–Moon distance survives to well below a kilometre
+    const m = t.relative(t.get('moon'), t.get('sun'));
+    expect(Math.abs(m.x - AU - 384_400 * KM) / KM).toBeLessThan(1e-3);
+  });
+  it('is antisymmetric', () => {
+    const a = t.relative(t.get('earth'), t.get('sun'));
+    const b = t.relative(t.get('sun'), t.get('earth'));
+    expect(a.clone().add(b).length()).toBe(0);
+  });
+  it('gives absolute positions', () => {
+    expect(t.absolute(t.get('sun')).toArray()).toEqual([-8122, 20.8, 0]);
+  });
+});
+
+describe('store', () => {
+  it('notifies only on a change and keeps a stable snapshot otherwise', () => {
+    const s = new Store({ a: 1, b: 'x' });
+    let n = 0;
+    s.subscribe(() => n++);
+    const snap = s.getSnapshot();
+    s.set({ a: 1 });
+    expect(n).toBe(0);
+    expect(s.getSnapshot()).toBe(snap);
+    s.set({ a: 2 });
+    expect(n).toBe(1);
+    expect(s.get().a).toBe(2);
+    expect(s.getSnapshot()).not.toBe(snap);
+  });
+});
+
+describe('time', () => {
+  it('converts dates to Julian dates', () => {
+    expect(dateToJd(new Date(Date.UTC(2000, 0, 1, 12)))).toBe(J2000);
+    expect(jdToDate(J2000).toISOString()).toBe('2000-01-01T12:00:00.000Z');
+  });
+});

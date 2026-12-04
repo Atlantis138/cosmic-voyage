@@ -1,15 +1,69 @@
 ---
-// 占位首页（M0）：M4 替换为正式首页
+import { getCollection } from 'astro:content';
+import Site from '../layouts/Site.astro';
+import { SITE } from '../content/strings/zh/site';
+import { GRAND_TOUR } from '../content/tours/grand';
+
 const base = import.meta.env.BASE_URL;
+const articles = (await getCollection('articles')).sort((a, b) => a.data.order - b.data.order);
+const slug = (id: string) => id.replace(/^\d+-/, '');
+const scales = [
+  { name: '太阳系', size: '约 0.001 光年', view: 'inner', text: '太阳、八大行星和它们的卫星按此刻的真实位置排列，还有十几万颗小行星与海王星外天体。' },
+  { name: '太阳邻域', size: '约 300 光年', view: 'nearby', text: 'Gaia 测出视差的 27 万颗近邻恒星，每一颗都在它的真实位置上。从太阳旁边看出去，就是我们的星空。' },
+  { name: '银河系', size: '约 10 万光年', view: 'overview', text: '由 Gaia DR4 的上亿颗恒星抽样组成的三维银河，加上造父变星、球状星团和大小麦哲伦云。' },
+  { name: '宇宙', size: '约 930 亿光年', view: 'web', text: '本星系群、近邻星系、几百万个测过红移的星系组成的宇宙网，一直到宇宙微波背景。' },
+];
 ---
-<html lang="zh-CN">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>宇宙漫游 · cosmic-voyage</title>
-  </head>
-  <body>
-    <h1>宇宙漫游</h1>
-    <p>建设中。<a href={`${base}explore/`}>进入漫游</a></p>
-  </body>
-</html>
+
+<Site wide>
+  <section class="hero">
+    <div class="kicker">COSMIC VOYAGE</div>
+    <h1>{SITE.name}</h1>
+    <p class="lead">
+      从地球出发，穿过太阳系、近邻恒星、银河系和宇宙网，一直走到宇宙微波背景。<br />
+      每一颗星、每一个星系都放在实测的位置上，并告诉你人类是怎样一级一级量出这些距离的。
+    </p>
+    <div class="btns">
+      <a class="btn primary" href={`${base}explore/#tour-1`}>▶ 开始距离阶梯导览</a>
+      <a class="btn" href={`${base}explore/`}>自由漫游</a>
+      <a class="btn" href={`${base}learn/`}>阅读：认知之路</a>
+    </div>
+    <p class="dim">需要支持 WebGL 2 的浏览器。电脑上体验最好；手机上也可以浏览，数据约几十兆字节，建议在无线网络下打开。</p>
+  </section>
+
+  <h2>四个尺度，一个连续的空间</h2>
+  <p class="dim">从行星到宇宙，相差 20 个数量级。滚动鼠标滚轮就能一路缩放过去，中间没有切换和加载画面。</p>
+  <div class="cards">
+    {
+      scales.map((s) => (
+        <a class="card" href={`${base}explore/#${s.view}`}>
+          <div class="scale">{s.size}</div>
+          <h3>{s.name}</h3>
+          <p>{s.text}</p>
+        </a>
+      ))
+    }
+  </div>
+
+  <h2>距离阶梯</h2>
+  <p class="dim">天文学家无法拿尺子去量星星。每一级测距方法都由上一级校准，一级一级搭到宇宙的边缘。导览共 {GRAND_TOUR.length} 站，下面是每一级的故事。</p>
+  <ol class="ladder">
+    {
+      articles.map((a) => (
+        <li>
+          <a href={`${base}learn/${slug(a.id)}/`}>
+            <b>{a.data.title}</b>
+          </a>
+          <br />
+          <span class="dim">{a.data.summary}</span>
+        </li>
+      ))
+    }
+  </ol>
+
+  <h2>数据</h2>
+  <p>
+    恒星来自欧洲空间局 Gaia 卫星的第四次数据发布，星系来自 2M++、Cosmicflows-4、SDSS 与 DESI 等红移巡天，小天体来自 JPL 小天体数据库。每个图层都标明了它是<span class="tag measured">实测</span>、<span class="tag derived">推算</span>还是<span class="tag illustrative">示意</span>。详见
+    <a href={`${base}datasets/`}>数据集</a>。
+  </p>
+</Site>

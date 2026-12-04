@@ -1,0 +1,53 @@
+---
+// Layout of the text pages (home, articles, datasets, credits). The viewer (explore.astro) is full-screen and has its own.
+import '../styles/site.css';
+import { SITE } from '../content/strings/zh/site';
+
+interface Props {
+  title?: string;
+  description?: string;
+  wide?: boolean;
+}
+const { title, description = SITE.description, wide = false } = Astro.props;
+const base = import.meta.env.BASE_URL;
+const path = Astro.url.pathname;
+const nav: [string, string][] = [
+  ['explore/', SITE.nav.explore],
+  ['learn/', SITE.nav.learn],
+  ['datasets/', SITE.nav.datasets],
+  ['credits/', SITE.nav.credits],
+];
+---
+
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>{title ? `${title} · ${SITE.name}` : `${SITE.name} · ${SITE.tagline}`}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
+  </head>
+  <body>
+    <header class="site-head">
+      <a class="logo" href={base}>{SITE.name}</a>
+      <nav>
+        {
+          nav.map(([href, name]) => (
+            <a href={`${base}${href}`} class={path.startsWith(`${base}${href}`) ? 'on' : ''}>
+              {name}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main class={wide ? 'wide' : ''}>
+      <slot />
+    </main>
+    <footer class="site-foot">
+      <p>{SITE.footer}</p>
+      <p>
+        <a href={`${base}credits/`}>{SITE.nav.credits}</a> · <a href="https://github.com/Atlantis138/cosmic-voyage">GitHub</a>
+      </p>
+    </footer>
+  </body>
+</html>

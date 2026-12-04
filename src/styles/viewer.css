@@ -431,3 +431,26 @@ body {
     max-width: calc(100vw - 24px);
   }
 }
+.panel .tag {
+  display: inline-block;
+  font-size: 10.5px;
+  line-height: 15px;
+  padding: 0 5px;
+  border-radius: 8px;
+  border: 1px solid rgba(140, 170, 230, 0.3);
+  margin-right: 4px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.panel .tag.measured {
+  color: #8fe0b0;
+  border-color: rgba(143, 224, 176, 0.4);
+}
+.panel .tag.derived {
+  color: #ffd28f;
+  border-color: rgba(255, 210, 143, 0.4);
+}
+.panel .tag.illustrative {
+  color: #c9a6ff;
+  border-color: rgba(201, 166, 255, 0.4);
+}

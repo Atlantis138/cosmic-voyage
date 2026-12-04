@@ -1,0 +1,35 @@
+---
+import { getCollection } from 'astro:content';
+import Site from '../../layouts/Site.astro';
+import { SITE } from '../../content/strings/zh/site';
+
+const base = import.meta.env.BASE_URL;
+const ds = (await getCollection('datasets')).sort((a, b) => a.data.order - b.data.order);
+const SCALE: Record<string, string> = { solar: '太阳系', neighbourhood: '太阳邻域', galaxy: '银河系', cosmic: '宇宙' };
+---
+
+<Site title="数据集">
+  <div class="kicker">数据集</div>
+  <h1>画面里的每一个点从哪里来</h1>
+  <p class="lead">漫游器里的天体来自下面这些公开星表。每个数据集由 <code>pipeline/</code> 里的脚本从原始星表生成，带版本号发布，网页只读取发布好的文件。</p>
+  <div class="cards">
+    {
+      ds.map((d) => (
+        <a class="card" href={`${base}datasets/${d.data.id}/`}>
+          <div class="scale">{d.data.scales.map((s) => SCALE[s] || s).join(' · ')}</div>
+          <h3>
+            <span class={`tag ${d.data.kind}`}>{SITE.kind[d.data.kind]}</span>
+            {d.data.title}
+          </h3>
+          <p>{d.data.summary}</p>
+        </a>
+      ))
+    }
+  </div>
+  <h2>“实测”“推算”“示意”</h2>
+  <ul>
+    <li><span class="tag measured">实测</span>{SITE.kindText.measured}：恒星的视差、星系的红移、小天体的轨道根数。</li>
+    <li><span class="tag derived">推算</span>{SITE.kindText.derived}：例如由星系密度推算的超星系团轮廓、宇宙纤维与空洞。</li>
+    <li><span class="tag illustrative">示意</span>{SITE.kindText.illustrative}：例如太阳系的放大比例、旋臂模型、距离环和星座连线。</li>
+  </ul>
+</Site>

@@ -1,0 +1,27 @@
+---
+import { getCollection } from 'astro:content';
+import Site from '../../layouts/Site.astro';
+
+const base = import.meta.env.BASE_URL;
+const articles = (await getCollection('articles')).sort((a, b) => a.data.order - b.data.order);
+const slug = (id: string) => id.replace(/^\d+-/, '');
+---
+
+<Site title="认知之路">
+  <div class="kicker">认知之路</div>
+  <h1>人类怎样量出宇宙的大小</h1>
+  <p class="lead">我们从未离开过太阳系，却知道最远的星系在几百亿光年外。这组短文沿着“宇宙距离阶梯”讲述每一级是怎样测出来的，每篇都可以在漫游器里打开对应的视角。</p>
+  <ol class="ladder">
+    {
+      articles.map((a) => (
+        <li>
+          <a href={`${base}learn/${slug(a.id)}/`}>
+            <b>{a.data.title}</b>
+          </a>
+          <br />
+          <span class="dim">{a.data.summary}</span>
+        </li>
+      ))
+    }
+  </ol>
+</Site>

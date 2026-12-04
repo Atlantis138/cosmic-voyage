@@ -69,6 +69,7 @@ export default function Hud({ app, home }: { app: App; home: string }) {
           {cap.tour ? '退出导览' : '▶ 距离阶梯导览'}
         </button>
         <span className="sp" />
+        <ShareButton />
         <ModeToggle app={app} />
         <button type="button" className={panel === 'views' ? 'on' : ''} onClick={() => toggle('views')}>
           视角
@@ -106,6 +107,24 @@ export default function Hud({ app, home }: { app: App; home: string }) {
       <TimeBar app={app} />
       <Joystick app={app} />
     </>
+  );
+}
+
+function ShareButton() {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      title="复制当前视角的网址"
+      onClick={() => {
+        navigator.clipboard?.writeText(location.href).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        });
+      }}
+    >
+      {done ? '已复制' : '分享'}
+    </button>
   );
 }
 
@@ -192,6 +211,22 @@ function ViewsTab({ app, current }: { app: App; current: string }) {
   );
 }
 
+const KIND = { m: ['measured', '实测'], d: ['derived', '推算'], i: ['illustrative', '示意'] } as const;
+function Tag({ k }: { k: keyof typeof KIND }) {
+  return <span className={`tag ${KIND[k][0]}`}>{KIND[k][1]}</span>;
+}
+const OVERLAY_KIND: Record<string, keyof typeof KIND> = {
+  iso: 'd',
+  fil: 'd',
+  void: 'd',
+  bao: 'i',
+  cmb: 'm',
+  zoa: 'd',
+  sg: 'i',
+  slab: 'i',
+  rings: 'i',
+};
+
 function Check({
   on,
   set,
@@ -230,6 +265,12 @@ function LayersTab({ app }: { app: App }) {
         显示名称标签
       </Check>
       <h3>太阳系</h3>
+      <p className="hint">
+        <Tag k="m" />
+        位置来自星历与轨道根数；
+        <Tag k="i" />
+        天体大小按示意比例放大。
+      </p>
       <Check on={so.orbits} set={(v) => app.solar.store.set({ orbits: v })}>
         轨道
       </Check>
@@ -252,12 +293,15 @@ function LayersTab({ app }: { app: App }) {
       )}
       <h3>太阳邻域</h3>
       <Check on={nb.lines} set={(v) => app.neighbourhood.store.set({ lines: v })}>
+        <Tag k="i" />
         星座连线（只在太阳附近看星空时显示）
       </Check>
       <Check on={nb.names} set={(v) => app.neighbourhood.store.set({ names: v })}>
         亮星名
       </Check>
-      <h3>银河系（Gaia DR4）</h3>
+      <h3>
+        银河系（Gaia DR4） <Tag k="m" />
+      </h3>
       {GALAXY_LAYER_IDS.filter((id) => GL[id]).map((id) => (
         <Check
           key={id}
@@ -269,15 +313,20 @@ function LayersTab({ app }: { app: App }) {
         </Check>
       ))}
       <Check on={g.neb} set={(v) => app.galaxy.store.set({ neb: v })}>
+        <Tag k="i" />
         星云
       </Check>
       <Check on={g.model} set={(v) => app.galaxy.store.set({ model: v })}>
+        <Tag k="i" />
         旋臂模型
       </Check>
       <Check on={g.rings} set={(v) => app.galaxy.store.set({ rings: v })}>
+        <Tag k="i" />
         距离环
       </Check>
-      <h3>宇宙</h3>
+      <h3>
+        宇宙 <Tag k="m" />
+      </h3>
       {COSMIC_LAYERS.filter((l) => !l.hidden && CL[l.id]).map((l) => (
         <Check
           key={l.id}
@@ -293,6 +342,7 @@ function LayersTab({ app }: { app: App }) {
       <div className="sub2">
         {(['iso', 'fil', 'void', 'bao', 'cmb', 'zoa', 'sg', 'slab', 'rings'] as const).map((k) => (
           <Check key={k} on={c[k]} set={(v) => (k === 'sg' ? app.cosmic.setFrame(v) : app.cosmic.store.set({ [k]: v }))}>
+            <Tag k={OVERLAY_KIND[k]} />
             {k === 'rings' ? '距离环' : OVERLAY_TEXT[k]}
           </Check>
         ))}

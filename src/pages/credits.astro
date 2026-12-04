@@ -1,0 +1,64 @@
+---
+import { getCollection } from 'astro:content';
+import Site from '../layouts/Site.astro';
+
+const base = import.meta.env.BASE_URL;
+const ds = (await getCollection('datasets')).sort((a, b) => a.data.order - b.data.order);
+const libs: [string, string, string][] = [
+  ['three.js', 'https://threejs.org/', 'MIT'],
+  ['astronomy-engine（Don Cross）', 'https://github.com/cosinekitty/astronomy', 'MIT'],
+  ['Astro', 'https://astro.build/', 'MIT'],
+  ['React', 'https://react.dev/', 'MIT'],
+];
+---
+
+<Site title="致谢">
+  <div class="kicker">致谢与许可</div>
+  <h1>致谢</h1>
+  <p class="lead">这个站点建立在许多天文学家、巡天项目和开源软件的工作之上。</p>
+
+  <h2>天文数据</h2>
+  {
+    ds.map((d) => (
+      <>
+        <h3>
+          <a href={`${base}datasets/${d.data.id}/`}>{d.data.title}</a>
+        </h3>
+        <ul>
+          {d.data.sources.map((s) => (
+            <li>
+              <a href={s.url}>{s.cite}</a> <span class="dim">· {s.license}</span>
+            </li>
+          ))}
+        </ul>
+      </>
+    ))
+  }
+  <p class="dim">
+    本站使用了欧洲空间局（ESA）Gaia 任务的数据（https://www.cosmos.esa.int/gaia），由 Gaia 数据处理与分析联盟（DPAC）处理。DPAC 的经费由各国机构、尤其是参与 Gaia 多边协议的机构提供。
+  </p>
+
+  <h2>图像</h2>
+  <ul>
+    <li>
+      太阳、行星、月球与土星环的贴图：<a href="https://www.solarsystemscope.com/textures/">Solar System Scope</a>（基于 NASA 等机构的图像），<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>。
+    </li>
+  </ul>
+
+  <h2>软件</h2>
+  <ul>
+    {
+      libs.map(([n, u, l]) => (
+        <li>
+          <a href={u}>{n}</a> <span class="dim">· {l}</span>
+        </li>
+      ))
+    }
+  </ul>
+
+  <h2>关于本站</h2>
+  <p>
+    宇宙漫游是一个开源的科普项目，由此前的“三维太阳系”“Gaia DR4 三维银河”“三维宇宙地图”三个项目合并重写而成。源代码与数据处理脚本见
+    <a href="https://github.com/Atlantis138/cosmic-voyage">GitHub</a>。发现错误或有建议，欢迎在那里提出。
+  </p>
+</Site>
