@@ -300,7 +300,11 @@ export class Engine {
     const step = this.prevQ.angleTo(cam.quaternion) + this.prevP.distanceTo(cam.position) / Math.max(this.ctx.s, 1e-30);
     this.prevQ.copy(cam.quaternion);
     this.prevP.copy(cam.position);
-    if (!moving) return;
+    if (!moving) {
+      // at rest after moving at a reduced resolution: one sharp frame (this frame: the resize marks it dirty)
+      if (this.dpr !== this.dprFull && dt > 200) this.applyDpr(this.dprFull);
+      return;
+    }
     if (step < 4e-4) {
       this.applyDpr(this.dprFull);
       return;
@@ -411,6 +415,9 @@ export class Engine {
     if (a !== this.origin) this.rebase(a);
     else this.updateWorld();
     let moving = this.nav.update(dt, now) || timeMoved;
+    // the resolution of this frame, decided before the modules work out their dot sizes and gains from it (deciding
+    // it after them drew one frame with the sizes of the previous resolution: a flicker when the view came to rest)
+    this.adaptResolution(now, moving);
     const ctx = this.ctx;
     ctx.now = now;
     ctx.dt = dt;
@@ -421,12 +428,7 @@ export class Engine {
     ctx.pxScale = this.pxScale();
     this.anchors.absolute(this.origin, ctx.camAbs).add(this.camera.position);
     for (const m of this.modules) moving = m.update(ctx) || moving;
-    if (!(this.needs || moving)) {
-      // at rest after moving at a reduced resolution: one sharp frame
-      if (this.dpr !== this.dprFull && now - this.lastRenderT > 200) this.applyDpr(this.dprFull);
-      return;
-    }
-    this.adaptResolution(now, moving);
+    if (!(this.needs || moving)) return;
     this.lastRenderT = now;
     this.needs = false;
     // near plane: a fraction of the distance to the nearest surface, so planets close by are depth-sorted correctly
