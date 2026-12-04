@@ -39,6 +39,9 @@ interface Tween {
   L1: number;
   h: number;
   g: Float64Array;
+  /** the up direction turns smoothly from up0 to up1 during the flight (Galactic <-> supergalactic frame) */
+  up0: Vector3;
+  up1: Vector3;
 }
 
 const MOVE = new Set([
@@ -252,7 +255,21 @@ export class Navigator {
     const dist = T1.distanceTo(t0);
     const Lp = Math.log(Math.max(dist * 1.2, 1e-14));
     const h = Lp > Math.max(L0, L1) + Math.log(1.5) ? Lp - (L0 + L1) / 2 : 0;
-    const tw: Tween = { t0, c0, t1: targetFn, dir1: d1, r1, s: performance.now(), d: 0, L0, L1, h, g: new Float64Array(65) };
+    const tw: Tween = {
+      t0,
+      c0,
+      t1: targetFn,
+      dir1: d1,
+      r1,
+      s: performance.now(),
+      d: 0,
+      L0,
+      L1,
+      h,
+      g: new Float64Array(65),
+      up0: this.up.clone(),
+      up1: this.up.clone(),
+    };
     // target progress: proportional to the distance flown so far at the current zoom (constant screen speed)
     let acc = 0;
     tw.g[0] = 0;
@@ -280,8 +297,7 @@ export class Navigator {
   goView(v: ViewSpec, instant = false, onEnd?: () => void) {
     const e = this.engine;
     e.follow = v.follow ? v.anchor : null;
-    if (v.up) this.setUp(new Vector3(...v.up));
-    else this.setUp(Y);
+    const up1 = v.up ? new Vector3(...v.up).normalize() : Y.clone();
     const off = new Vector3(...v.cam);
     const fit = this.fitK();
     const tFn = () => e.anchorLocal(v.anchor, new Vector3()).add(new Vector3(...v.target));
@@ -289,6 +305,7 @@ export class Navigator {
     else this.setMode('orbit');
     const R = off.length() * (v.fly ? 1 : fit);
     if (instant) {
+      this.setUp(up1);
       const t = tFn();
       this.controls.target.copy(t);
       e.camera.position.copy(t).add(off.clone().normalize().multiplyScalar(R));
@@ -305,9 +322,8 @@ export class Navigator {
     if (v.fly) {
       // fly views: the camera ends at target + cam, looking at the target
       this.flyTo(tFn, off.length(), off, onEnd);
-      return;
-    }
-    this.flyTo(tFn, R, off, onEnd);
+    } else this.flyTo(tFn, R, off, onEnd);
+    if (this.tween) this.tween.up1 = up1;
   }
 
   /** pull back on portrait screens */
@@ -332,11 +348,17 @@ export class Navigator {
     dir.normalize();
     const r = Math.exp(this.logR(tw, e));
     this.controls.target.copy(tg);
-    this.engine.camera.position.copy(tg).add(dir.multiplyScalar(r));
-    this.engine.camera.lookAt(tg);
+    const cam = this.engine.camera;
+    cam.position.copy(tg).add(dir.multiplyScalar(r));
+    cam.up.copy(tw.up0).lerp(tw.up1, e).normalize();
+    cam.lookAt(tg);
     if (this.mode === 'fly') this.syncYawPitch();
     if (u >= 1) {
       this.tween = null;
+      if (!tw.up1.equals(this.up)) {
+        this.setUp(tw.up1);
+        if (this.mode === 'fly') this.syncYawPitch();
+      }
       const f = this.onTweenEnd;
       this.onTweenEnd = null;
       f?.();

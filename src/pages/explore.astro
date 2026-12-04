@@ -1,0 +1,19 @@
+---
+import { getCollection } from 'astro:content';
+import Viewer from '../ui/Viewer';
+import '../styles/viewer.css';
+
+const ds = await getCollection('datasets');
+const versions = Object.fromEntries(ds.filter((d) => d.data.data).map((d) => [d.data.id, d.data.data!.version]));
+const base = import.meta.env.BASE_URL;
+---
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>漫游 · 宇宙漫游</title>
+  </head>
+  <body class="explore">
+    <Viewer client:only="react" base={base} versions={versions} />
+  </body>
+</html>

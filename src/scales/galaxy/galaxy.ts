@@ -1,0 +1,682 @@
+// The Milky Way as Gaia DR4 sees it (ported from my-pages/gaia-dr4/galaxy3d), plus the complete census of the 100 pc
+// around the Sun. Positions are absolute Galactocentric parsecs inside the engine's `world` group.
+//
+// Brightness modes: 光度 (each point = stars it stands for x luminosity, dimming as 1/d^2), 星数 (stars only), and 肉眼
+// (apparent magnitude seen from the camera, as the eye or a photograph sees the sky). In the default automatic mode the
+// naked-eye rendering is used close to the Sun, where single stars matter, and the light / structure view further out;
+// the limiting magnitude grows with the scale of the view, like an exposure.
+import {
+  AdditiveBlending,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  Group,
+  Line,
+  LineBasicMaterial,
+  LineSegments,
+  Mesh,
+  MeshBasicMaterial,
+  PlaneGeometry,
+  Sprite,
+  SpriteMaterial,
+  Vector3,
+} from 'three';
+import { ARM_NAMES, DWARF_NAMES, GC_NAMES, METHOD, PLACE_NAMES, VIEWS } from '../../content/strings/zh/galaxy';
+import { Store } from '../../engine/core/store';
+import { D2R, SUN_POSITION, smoothstep } from '../../engine/core/units';
+import { type LayerSpec, type PartManifest, PointDataset, type PointPart } from '../../engine/data/pointCloud';
+import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
+import { rampTexture } from '../../engine/render/ramps';
+import { absPos, goTo, type NamedView, sph } from '../common';
+
+export type Brightness = 'auto' | 'eye' | 'lum' | 'count';
+
+export interface GalaxyState {
+  bright: Brightness;
+  /** significance 0..1: tracers boosted 1000^sig, ordinary stars dimmed */
+  sig: number;
+  method: boolean;
+  exposure: number;
+  sharp: number;
+  sys: boolean;
+  rings: boolean;
+  model: boolean;
+  neb: boolean;
+  layers: Record<string, boolean>;
+  budget: number;
+}
+
+interface GLayer extends LayerSpec {
+  maxPx: number;
+  minPx?: number;
+  tracer?: number;
+  emph?: number;
+}
+
+// sizes: world size of a point (pc); share: budget share; tracer: exponent of the significance gain
+const LAYERS: GLayer[] = [
+  { id: 'nb', size: 6, maxPx: 6, full: true },
+  { id: 'br', size: 12, maxPx: 6, full: true },
+  { id: 'ob', size: 20, maxPx: 6, share: 4 },
+  { id: 'ms', size: 12, maxPx: 6 },
+  { id: 'md', size: 12, maxPx: 6 },
+  { id: 'gi', size: 16, maxPx: 6, share: 2 },
+  { id: 'wd', size: 12, maxPx: 6, share: 2 },
+  { id: 'cep', size: 60, maxPx: 6, minPx: 1.8, tracer: 1, full: true },
+  { id: 'rr', size: 60, maxPx: 5, minPx: 1.6, share: 3, tracer: 1 },
+  { id: 'gc', size: 12, maxPx: 5, minPx: 3, share: 2, tracer: 0.8, emph: 5 },
+  { id: 'mc', size: 50, maxPx: 4.5, share: 2 },
+];
+const BY_ID: Record<string, GLayer> = Object.fromEntries(LAYERS.map((l) => [l.id, l]));
+/** ordinary stars: replaced by the 100 pc census inside its sphere */
+const POPS = ['ob', 'ms', 'md', 'gi', 'wd'];
+const NB_R = 100;
+
+const bp = (v: number) => (v + 0.6) / 5.1;
+const RAMP = () =>
+  rampTexture([
+    [0, '#8fb0ff'],
+    [bp(-0.2), '#a4beff'],
+    [bp(0.0), '#c3d4ff'],
+    [bp(0.35), '#eef0ff'],
+    [bp(0.65), '#fffaf2'],
+    [bp(0.85), '#fff1dc'],
+    [bp(1.05), '#ffe0b5'],
+    [bp(1.45), '#ffc98a'],
+    [bp(1.85), '#ffb466'],
+    [bp(2.5), '#ff9a4a'],
+    [bp(3.2), '#ff7f38'],
+    [1, '#ff5a2c'],
+  ]);
+
+// Spiral arms: log-spiral fits to maser parallaxes of Reid et al. (2019, ApJ 885, 131, Table 2), in kpc and degrees.
+const ARMS = [
+  { b0: -6, b1: 54, bk: 18, rk: 4.46, p1: -1.0, p2: 19.5, w: 0.14, ex: [40, 160] },
+  { b0: -16, b1: 71, bk: 18, rk: 12.24, p1: 3.0, p2: 9.4, w: 0.65, ex: [40, 120] },
+  { b0: 0, b1: 104, bk: 23, rk: 4.91, p1: 14.1, p2: 12.1, w: 0.23, ex: [40, 170] },
+  { b0: 2, b1: 97, bk: 24, rk: 6.04, p1: 17.1, p2: 1.0, w: 0.27, ex: [50, 170] },
+  { b0: -8, b1: 34, bk: 9, rk: 8.26, p1: 11.4, p2: 11.4, w: 0.31, ex: [15, 15] },
+  { b0: -23, b1: 115, bk: 40, rk: 8.87, p1: 10.3, p2: 8.7, w: 0.35, ex: [40, 170] },
+];
+type Arm = (typeof ARMS)[number];
+const armR = (a: Arm, b: number) => a.rk * Math.exp(-(b - a.bk) * D2R * Math.tan((b < a.bk ? a.p1 : a.p2) * D2R));
+/** (x, z) in kpc */
+const armXZ = (a: Arm, b: number): [number, number] => {
+  const R = armR(a, b);
+  return [-R * Math.cos(b * D2R), -R * Math.sin(b * D2R)];
+};
+
+const K0 = 9e-4;
+const KE = 0.05;
+const MAP_TR = 0.2;
+const MAP_ORD = 0.002;
+
+interface GalaxyExtras {
+  sun: number[];
+  places: Record<string, number[]>;
+  stars: [string, number, number, number, number][];
+  nebulae: [string, number, number, number, number][];
+  dwarfs: [string, number, number, number, number][];
+  gc_catalogue: [string, number, number, number][];
+}
+
+export class GalaxyModule implements SceneModule {
+  readonly id = 'galaxy';
+  readonly store: Store<GalaxyState>;
+  readonly root = new Group();
+  readonly ds: PointDataset;
+  readonly nb: PointDataset | null;
+  ready = false;
+  /** 0..1: how much of the Galaxy is drawn (fades out on intergalactic scales) */
+  fade = 1;
+  eye = false;
+  views: NamedView[] = [];
+  extras!: GalaxyExtras;
+  private ringGroup = new Group();
+  private modelGroup: Group | null = null;
+  private nebGroup = new Group();
+  private nebs: { s: Sprite; r: number; o: number; p: Vector3 }[] = [];
+  private lref = 1;
+  private gainsKey = '';
+  private liveKey = '';
+  private sun = new Vector3(...SUN_POSITION);
+  private tmp = new Vector3();
+  private landmarksAbs: Vector3[] = [];
+
+  constructor(
+    readonly engine: Engine,
+    urls: { galaxy: string; neighbourhood?: string },
+  ) {
+    const mobile = engine.isMobile;
+    this.store = new Store<GalaxyState>({
+      bright: 'auto',
+      sig: 0,
+      method: false,
+      exposure: 0,
+      sharp: 0.8,
+      sys: true,
+      rings: true,
+      model: false,
+      neb: true,
+      layers: Object.fromEntries(LAYERS.map((l) => [l.id, true])),
+      budget: mobile ? 800_000 : 1_600_000,
+    });
+    const ramp = RAMP();
+    const common = {
+      flavour: 'stars' as const,
+      ramp,
+      color: (_id: string, p: PartManifest) => new Color((METHOD[p.method || 'parallax'] || METHOD.parallax).color),
+      mref: 4.67,
+      hdr: engine.hdr,
+      partSize: (_l: LayerSpec, p: PartManifest) => (p.weight > 100 ? 2.2 : 1),
+      onChange: () => engine.dirty(),
+    };
+    this.ds = new PointDataset({ ...common, url: urls.galaxy, layers: LAYERS.filter((l) => l.id !== 'nb') });
+    this.nb = urls.neighbourhood ? new PointDataset({ ...common, url: urls.neighbourhood, layers: [BY_ID.nb] }) : null;
+    this.root.add(this.ds.root);
+    if (this.nb) this.root.add(this.nb.root);
+    this.root.add(this.ringGroup, this.nebGroup);
+    this.nebGroup.renderOrder = -1;
+    engine.world.add(this.root);
+    this.store.subscribe(() => {
+      this.gainsKey = '';
+      this.applyLayers();
+      engine.dirty();
+    });
+  }
+
+  get datasets(): PointDataset[] {
+    return this.nb ? [this.ds, this.nb] : [this.ds];
+  }
+
+  async load() {
+    const [M] = await Promise.all([this.ds.load(), this.nb?.load().catch((e) => console.error('neighbourhood', e))]);
+    this.extras = M.extras as unknown as GalaxyExtras;
+    // reference luminosity: mean light per star of the ordinary-star layers, so both weightings start at a similar exposure
+    let sw = 0;
+    let sl = 0;
+    for (const P of this.ds.parts)
+      if (POPS.includes(P.layer.spec.id)) {
+        sw += P.m.weight * P.m.count;
+        sl += P.m.weight * P.m.count * (P.m.lmean || 1);
+      }
+    this.lref = sw ? sl / sw : 1;
+    // the 100 pc census replaces the sampled ordinary stars inside its sphere
+    for (const P of this.ds.parts) {
+      if (!POPS.includes(P.layer.spec.id)) continue;
+      const u = P.mat.uniforms;
+      (u.uHoleC.value as Vector3).copy(this.sun).sub(P.group.position);
+      u.uHoleR.value = NB_R;
+    }
+    this.makeRings();
+    this.makeNebulae();
+    this.makeLabels();
+    this.defineViews();
+    const E = this.extras;
+    const sgr = E.gc_catalogue.find((g) => g[0] === 'NGC_6715');
+    this.landmarksAbs = [[0, 0, 0], E.places.lmc, E.places.smc, ...(sgr ? [sgr.slice(1) as number[]] : [])].map(
+      (a) => new Vector3(a[0], a[1], a[2]),
+    );
+    this.ready = true;
+    this.applyLayers();
+  }
+
+  private applyLayers() {
+    const st = this.store.get();
+    for (const d of this.datasets) {
+      d.budget = st.budget;
+      d.useSys = st.sys;
+      for (const L of d.layers.values()) L.on = st.layers[L.spec.id] !== false;
+    }
+    this.ringGroup.visible = st.rings;
+    if (st.model && !this.modelGroup) this.makeModel();
+    if (this.modelGroup) this.modelGroup.visible = st.model;
+    this.liveKey = '';
+  }
+
+  // ---------------- overlays ----------------
+  private makeRings() {
+    for (const R of [4, 8.122, 12, 16, 20, 30]) {
+      const pts: Vector3[] = [];
+      for (let i = 0; i <= 256; i++) {
+        const a = (i / 256) * Math.PI * 2;
+        pts.push(new Vector3(R * 1000 * Math.cos(a), 0, R * 1000 * Math.sin(a)));
+      }
+      const solar = Math.abs(R - 8.122) < 0.01;
+      const m = new LineBasicMaterial({
+        color: solar ? 0x8a7a55 : 0x3d4a5e,
+        transparent: true,
+        opacity: 0.4,
+        depthWrite: false,
+        depthTest: false,
+      });
+      this.ringGroup.add(new Line(new BufferGeometry().setFromPoints(pts), m));
+    }
+    const g = new BufferGeometry().setFromPoints([
+      new Vector3(-600, 0, 0),
+      new Vector3(600, 0, 0),
+      new Vector3(0, 0, -600),
+      new Vector3(0, 0, 600),
+    ]);
+    this.ringGroup.add(
+      new LineSegments(g, new LineBasicMaterial({ color: 0x6d7c93, transparent: true, opacity: 0.6, depthTest: false })),
+    );
+  }
+
+  /** inferred structure of the disc: a sketch (illustrative), not Gaia data */
+  private makeModel() {
+    const N = 1024;
+    const S = 44;
+    const k = N / S;
+    const c = N / 2;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = N;
+    const g = cv.getContext('2d')!;
+    const rg = g.createRadialGradient(c, c, 0, c, c, 21 * k);
+    for (let i = 0; i <= 14; i++) {
+      const R = i * 1.5;
+      rg.addColorStop(R / 21, `rgba(255,224,182,${(0.24 * Math.exp(-R / 2.6)).toFixed(4)})`);
+    }
+    g.fillStyle = rg;
+    g.fillRect(0, 0, N, N);
+    const M = 256;
+    const km = M / S;
+    const cm = M / 2;
+    const sc = document.createElement('canvas');
+    sc.width = sc.height = M;
+    const h = sc.getContext('2d')!;
+    const Q = (xz: [number, number]) => [cm + xz[0] * km, cm + xz[1] * km];
+    h.save();
+    h.translate(cm, cm);
+    h.rotate(27 * D2R);
+    h.scale(1, 0.32);
+    const bg = h.createRadialGradient(0, 0, 0, 0, 0, 5 * km);
+    bg.addColorStop(0, 'rgba(255,214,160,0.45)');
+    bg.addColorStop(0.55, 'rgba(255,214,160,0.16)');
+    bg.addColorStop(1, 'rgba(255,214,160,0)');
+    h.fillStyle = bg;
+    h.beginPath();
+    h.arc(0, 0, 5 * km, 0, 2 * Math.PI);
+    h.fill();
+    h.restore();
+    h.lineCap = 'round';
+    h.lineJoin = 'round';
+    for (const a of ARMS) {
+      let lo = a.b0;
+      let hi = a.b1;
+      if (a.ex[0] < 20) {
+        lo -= a.ex[0];
+        hi += a.ex[1];
+      } else {
+        while (lo > a.b0 - 150 && armR(a, lo - 2) < 16) lo -= 2;
+        while (hi < a.b1 + 220 && armR(a, hi + 2) > 3) hi += 2;
+      }
+      const path = (b0: number, b1: number) => {
+        h.beginPath();
+        let p = Q(armXZ(a, b0));
+        h.moveTo(p[0], p[1]);
+        for (let b = b0 + 1; b <= b1; b += 1) {
+          p = Q(armXZ(a, b));
+          h.lineTo(p[0], p[1]);
+        }
+      };
+      for (const seg of [
+        [lo, hi, 0.55],
+        [a.b0, a.b1, 0.45],
+      ]) {
+        for (let pass = 0; pass < 4; pass++) {
+          h.lineWidth = Math.max(0.35, a.w) * km * (1 + pass * 1.1);
+          h.strokeStyle = `rgba(160,195,255,${(0.05 * seg[2]).toFixed(4)})`;
+          path(seg[0], seg[1]);
+          h.stroke();
+        }
+      }
+    }
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(sc, 0, 0, N, N);
+    const mesh = new Mesh(
+      new PlaneGeometry(S * 1000, S * 1000),
+      new MeshBasicMaterial({
+        map: new CanvasTexture(cv),
+        transparent: true,
+        opacity: this.engine.hdr ? 0.32 : 0.6,
+        blending: AdditiveBlending,
+        depthWrite: false,
+        depthTest: false,
+      }),
+    );
+    mesh.rotation.x = -Math.PI / 2;
+    mesh.renderOrder = -1;
+    this.modelGroup = new Group();
+    this.modelGroup.add(mesh);
+    this.root.add(this.modelGroup);
+    const L = this.engine.labels;
+    const modelOn = () => this.store.get().model && this.fade > 0.3;
+    ARMS.forEach((a, i) => {
+      const b = i === 1 ? 20 : i === 4 ? 22 : Math.min(a.b1, a.bk + 30);
+      const xz = armXZ(a, b);
+      L.add({
+        text: ARM_NAMES[i],
+        kind: 'model',
+        pr: 3,
+        pos: absPos(this.engine, [xz[0] * 1000, 0, xz[1] * 1000]),
+        rule: (ctx) => modelOn() && ctx.s < 6e4,
+      });
+    });
+    L.add({
+      text: PLACE_NAMES.bar,
+      kind: 'model',
+      pr: 3,
+      pos: absPos(this.engine, [-3600 * Math.cos(27 * D2R), 0, -3600 * Math.sin(27 * D2R)]),
+      rule: (ctx) => modelOn() && ctx.s < 6e4,
+    });
+  }
+
+  private nebTexture(seed: number) {
+    const N = 128;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = N;
+    const g = cv.getContext('2d')!;
+    const r = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+    for (let i = 0; i < 9; i++) {
+      const x = N / 2 + (r() - 0.5) * N * 0.36;
+      const y = N / 2 + (r() - 0.5) * N * 0.36;
+      const R = N * (0.16 + r() * 0.2);
+      const gr = g.createRadialGradient(x, y, 0, x, y, R);
+      gr.addColorStop(0, `rgba(255,255,255,${(0.25 + r() * 0.25).toFixed(2)})`);
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, N, N);
+    }
+    return new CanvasTexture(cv);
+  }
+
+  /** soft pink sketches of a few well-known H II regions (illustrative, not Gaia data) */
+  private makeNebulae() {
+    this.extras.nebulae.forEach((n, i) => {
+      const m = new SpriteMaterial({
+        map: this.nebTexture(1000 + i * 7919),
+        color: 0xff8fb4,
+        transparent: true,
+        opacity: 0,
+        blending: AdditiveBlending,
+        depthTest: false,
+        depthWrite: false,
+        rotation: i * 1.7,
+      });
+      const sp = new Sprite(m);
+      const p = new Vector3(n[1], n[2], n[3]);
+      sp.position.copy(p);
+      sp.scale.setScalar(n[4] * 1.6);
+      this.nebGroup.add(sp);
+      this.nebs.push({ s: sp, r: n[4] / 2, o: this.engine.hdr ? 0.22 : 0.3, p });
+      const obj = Math.max(150, n[4] * 8);
+      this.engine.labels.add({
+        text: n[0],
+        kind: 'neb',
+        pr: 5.5,
+        pos: absPos(this.engine, p),
+        rule: (_ctx, d) => this.nebOn() && (this.dSun() < 600 || d < obj),
+        go: () => goTo(this.engine, () => this.engine.toLocal(p), Math.max(30, n[4] * 2.5)),
+      });
+    });
+  }
+
+  private nebOn(): boolean {
+    const st = this.store.get();
+    return !st.method && st.neb && this.fade > 0.3;
+  }
+
+  /** distance from the camera to the Sun (pc) */
+  dSun(): number {
+    return this.engine.toLocal(this.sun, this.tmp).distanceTo(this.engine.camera.position);
+  }
+
+  // ---------------- labels ----------------
+  private makeLabels() {
+    const E = this.extras;
+    const e = this.engine;
+    const L = e.labels;
+    const on = () => this.fade > 0.3 && this.ready;
+    // ordinary rule: the view scale (orbit) or the distance to the label (fly) between near and far
+    const scaleRule = (near: number, far: number) => (ctx: FrameContext, d: number) =>
+      on() && (ctx.fly ? d > 20 && d <= far : ctx.s >= near && ctx.s <= far);
+    const add = (text: string, abs: number[], kind: string, near: number, far: number, go: number, pr?: number) => {
+      const p = new Vector3(abs[0], abs[1], abs[2]);
+      L.add({
+        text,
+        kind,
+        pr,
+        pos: absPos(e, p),
+        rule: scaleRule(near, far),
+        go: go ? () => goTo(e, () => e.toLocal(p), go) : undefined,
+      });
+    };
+    add(PLACE_NAMES.gc, [0, 0, 0], 'big', 2000, 4e5, 6000, 9);
+    add(PLACE_NAMES.lmc, E.places.lmc, 'big', 8000, 1e6, 22000, 9);
+    add(PLACE_NAMES.smc, E.places.smc, 'big', 8000, 1e6, 14000, 9);
+    add(PLACE_NAMES.sgrStream, [36000, 38000, 6000], '', 40000, 1e6, 0);
+    for (const d of E.dwarfs)
+      if (DWARF_NAMES[d[0]] && d[4] >= 50) add(DWARF_NAMES[d[0]], [d[1], d[2], d[3]], '', 30000, 1e6, 6000);
+    add(PLACE_NAMES.orion, E.places.orion, '', 0, 9000, 600);
+    add(PLACE_NAMES.carina, E.places.carina, '', 0, 14000, 800);
+    add(PLACE_NAMES.cygnus, E.places.cygnus, '', 0, 14000, 800);
+    add(PLACE_NAMES.scocen, E.places.scocen, '', 0, 4000, 300);
+    for (const g of E.gc_catalogue) if (GC_NAMES[g[0]]) add(GC_NAMES[g[0]], [g[1], g[2], g[3]], '', 3000, 75000, 250);
+    if (E.places.pleiades) {
+      const p = new Vector3(...(E.places.pleiades as [number, number, number]));
+      L.add({
+        text: PLACE_NAMES.pleiades,
+        kind: 'cl',
+        pr: 6.5,
+        pos: absPos(e, p),
+        rule: (_c, d) => on() && (this.dSun() < 600 || d < 120),
+        go: () => goTo(e, () => e.toLocal(p), 20),
+      });
+    }
+    for (const [R, t] of [
+      [8122, '太阳轨道 8.1 kpc'],
+      [16000, '16 kpc'],
+      [30000, '30 kpc'],
+    ] as [number, string][]) {
+      L.add({
+        text: t,
+        kind: 'ring',
+        pr: 2,
+        pos: absPos(e, [-R * Math.cos(0.5), 0, R * Math.sin(0.5)]),
+        rule: (ctx) => on() && this.store.get().rings && this.ringOpacity(ctx.s) > 0.3,
+      });
+    }
+  }
+
+  private ringOpacity(s: number): number {
+    return smoothstep(1500, 5000, s) * (1 - smoothstep(4e5, 2e6, s));
+  }
+
+  // ---------------- views ----------------
+  private defineViews() {
+    const E = this.extras;
+    const sun = E.sun;
+    const lmc = new Vector3(...(E.places.lmc as [number, number, number]));
+    const smc = new Vector3(...(E.places.smc as [number, number, number]));
+    const mid = lmc.clone().add(smc).multiplyScalar(0.5);
+    const d = new Vector3(...(sun as [number, number, number])).sub(mid).normalize();
+    const side = new Vector3().crossVectors(d, new Vector3(0, 1, 0)).normalize();
+    const mcCam = d.multiplyScalar(36000).add(side.multiplyScalar(14000));
+    const k = 1000;
+    const v = (id: string, target: number[], cam: number[], extra: Partial<NamedView['view']> = {}): NamedView => ({
+      id,
+      name: VIEWS[id].name,
+      view: { anchor: 'gc', target: target as [number, number, number], cam: cam as [number, number, number], ...extra },
+    });
+    this.views = [
+      v('overview', [0, -12 * k, 18 * k], sph(88 * k, 62, 200)),
+      v('sunhood', [...sun], sph(3.4 * k, 38, 200)),
+      v('face', [-3 * k, 0, 0], sph(46 * k, 0.5, 180)),
+      v('arms', [sun[0] + 400, 0, 0], sph(10.5 * k, 0.5, 180)),
+      v('edge', [0, 0, 0], sph(42 * k, 88, 90)),
+      v('bulge', [0, 0, 0], sph(16 * k, 66, 170)),
+      v('halo', [18 * k, 8 * k, 2 * k], sph(150 * k, 88, 90)),
+      v('mc', mid.toArray(), mcCam.toArray()),
+    ];
+  }
+
+  /** settings that suit each view (see the captions) */
+  static LOOK: Record<string, Partial<GalaxyState>> = {
+    overview: { sig: 0.6, exposure: 1.6 },
+    sunhood: { sig: 0, exposure: -1.6 },
+    face: { sig: 0.4, exposure: 1.0 },
+    arms: { sig: 0, exposure: 0.3 },
+    edge: { sig: 0.7, exposure: 0 },
+    bulge: { sig: 0.6, exposure: 0 },
+    halo: { sig: 1, exposure: 0 },
+    mc: { sig: 0.6, exposure: 0.8 },
+  };
+
+  // ---------------- per frame ----------------
+  private sigGain(L: GLayer, eye: boolean): number {
+    const t = this.store.get().sig;
+    return (eye ? 1 : L.emph || 1) * (L.tracer ? 1000 ** (t * L.tracer) : 10 ** -t);
+  }
+
+  private sigFlat(): number {
+    const t = Math.min(1, Math.max(0, (this.store.get().sig - 0.35) / 0.65));
+    return t * t * (3 - 2 * t);
+  }
+
+  /** naked-eye limiting magnitude: 6.5 under a dark sky, deeper as the view widens (an exposure) */
+  mlim(s: number): number {
+    return 6.5 + 2.5 * this.store.get().exposure + 5 * Math.log10(Math.max(1, s / 2));
+  }
+
+  private applyGains(ctx: FrameContext) {
+    const st = this.store.get();
+    const ex = 2 ** st.exposure;
+    const fl = this.sigFlat();
+    const hdr = this.engine.hdr;
+    const eye = this.eye;
+    const lum = eye || st.bright !== 'count';
+    const ml = this.mlim(ctx.s);
+    const px = ctx.pxScale;
+    const f = Math.min(1, Math.max(0, (this.engine.camera.fov - 50) / 16));
+    const mx = 1 - 0.55 * f;
+    const dpr = this.engine.dpr;
+    const holeK = this.nb && st.layers.nb !== false && this.nb.manifest ? 1 : 0;
+    for (const d of this.datasets)
+      for (const P of d.parts) {
+        const L = P.layer.spec as GLayer;
+        const u = P.mat.uniforms;
+        const pp = P.perPoint();
+        const fade = this.fade * P.layer.fade;
+        u.uK.value =
+          (eye
+            ? KE * this.sigGain(L, true) * (hdr ? 1 : 0.5)
+            : ex * K0 * pp * this.sigGain(L, false) * (lum ? 1 / this.lref : 1) * (hdr ? 1 : 0.3)) * fade;
+        u.uKm.value = (eye ? 1 : ex) * this.mapB(P, pp) * (hdr ? 1 : 0.3) * fade;
+        u.uEye.value = eye ? 1 : 0;
+        u.uWt.value = pp;
+        u.uMlim.value = ml;
+        u.uSharp.value = st.sharp;
+        u.uLum.value = lum ? 1 : 0;
+        u.uColMode.value = st.method ? 1 : 0;
+        u.uFlat.value = eye ? 0 : fl;
+        u.uPx.value = px;
+        u.uMinPx.value = (eye ? 1.5 : L.minPx || 1.35) * dpr;
+        u.uMaxPx.value = Math.max(u.uMinPx.value as number, L.maxPx * dpr * mx);
+        if (POPS.includes(L.id)) u.uHoleK.value = holeK;
+      }
+  }
+
+  private mapB(P: PointPart, pp: number): number {
+    const L = P.layer.spec as GLayer;
+    return L.tracer ? MAP_TR * pp : (MAP_ORD * pp) / 67;
+  }
+
+  update(ctx: FrameContext): boolean {
+    if (!this.ready) return false;
+    const st = this.store.get();
+    const s = ctx.s;
+    // the Galaxy fades out on intergalactic scales, where the cosmic module's sketch of the Milky Way takes over
+    const fade = 1 - smoothstep(4e5, 2.5e6, s);
+    // automatic brightness: naked eye near the Sun (with hysteresis), light further out
+    let eye = st.bright === 'eye';
+    if (st.bright === 'auto') eye = this.eye ? s < 220 : s < 150;
+    const changed = Math.abs(fade - this.fade) > 0.003 || eye !== this.eye;
+    this.fade = fade;
+    this.eye = eye;
+    this.root.visible = fade > 0.002;
+    const liveKey = `${fade > 0.002}|${Object.values(st.layers).join()}|${st.budget}|${st.sys}`;
+    if (liveKey !== this.liveKey) {
+      this.liveKey = liveKey;
+      for (const d of this.datasets) {
+        for (const L of d.layers.values()) L.fade = fade > 0.002 ? 1 : 0;
+        d.allocate();
+      }
+    }
+    // gains depend on the scale only through the fade, the limiting magnitude and the field of view
+    const key = `${changed}|${fade.toFixed(3)}|${eye}|${eye ? this.mlim(s).toFixed(2) : ''}|${this.engine.camera.fov.toFixed(1)}|${ctx.pxScale.toFixed(0)}|${this.ds.parts.map((P) => P.drawn).join()}|${this.nb?.parts.map((P) => P.drawn).join()}`;
+    if (key !== this.gainsKey) {
+      this.gainsKey = key;
+      this.applyGains(ctx);
+      this.engine.dirty();
+    }
+    // overlays
+    const ro = this.ringOpacity(s) * (st.rings ? 1 : 0);
+    const edgeOn = ctx.fly && Math.abs(ctx.camAbs.y) < 600;
+    this.ringGroup.visible = ro > 0.01 && !edgeOn;
+    this.ringGroup.children.forEach((c) => {
+      const m = (c as Line).material as LineBasicMaterial;
+      m.opacity = 0.42 * ro;
+    });
+    if (this.modelGroup) {
+      this.modelGroup.visible = st.model && !edgeOn && fade > 0.01;
+      ((this.modelGroup.children[0] as Mesh).material as MeshBasicMaterial).opacity =
+        (this.engine.hdr ? 0.32 : 0.6) * fade * smoothstep(800, 4000, s);
+    }
+    this.nebGroup.visible = this.nebOn();
+    if (this.nebGroup.visible) {
+      const cam = this.engine.camera.position;
+      for (const n of this.nebs) {
+        const dd = this.engine.toLocal(n.p, this.tmp).distanceTo(cam);
+        const t = Math.min(1, Math.max(0, (dd - n.r) / (2 * n.r)));
+        n.s.material.opacity = n.o * t * t * (3 - 2 * t) * fade;
+      }
+    }
+    return false;
+  }
+
+  landmarks(out: Landmark[]) {
+    if (!this.ready || this.fade < 0.05) return;
+    for (const a of this.landmarksAbs) out.push({ pos: this.engine.toLocal(a, new Vector3()) });
+  }
+
+  pick(origin: Vector3, dir: Vector3, tan2: number, out: number[]) {
+    if (this.fade < 0.3) return;
+    for (const d of this.datasets) d.depthsAlong(origin, dir, tan2, out);
+  }
+
+  get busy(): boolean {
+    return this.ds.busy || !!this.nb?.busy;
+  }
+
+  /** stars drawn / in all (visible layers) */
+  counts(): { id: string; drawn: number; count: number }[] {
+    const out: { id: string; drawn: number; count: number }[] = [];
+    for (const d of this.datasets)
+      for (const L of d.layers.values()) if (L.parts.length) out.push({ id: L.spec.id, drawn: L.drawn, count: L.count });
+    return out;
+  }
+
+  methods(id: string): string[] {
+    const ms: string[] = [];
+    for (const d of this.datasets)
+      for (const P of d.layers.get(id)?.parts || []) if (P.m.method && !ms.includes(P.m.method)) ms.push(P.m.method);
+    return ms;
+  }
+}
+
+export const GALAXY_LAYER_IDS = LAYERS.map((l) => l.id);

@@ -61,6 +61,9 @@ export class LabelLayer {
     return l;
   }
 
+  /** solid bodies that hide the labels behind them: (label position, its distance) -> hidden */
+  readonly occluders: ((p: Vector3, d: number) => boolean)[] = [];
+
   private hide(l: Label) {
     if (l.vis !== false) {
       l.el.style.opacity = '0';
@@ -86,6 +89,7 @@ export class LabelLayer {
         this.tmp.copy(l.p).project(cam);
         ok = this.tmp.z < 1 && this.tmp.z > -1 && Math.abs(this.tmp.x) < 1.02 && Math.abs(this.tmp.y) < 1.02;
       }
+      if (ok) for (const o of this.occluders) if (o(l.p, d)) ok = false;
       if (!ok) {
         this.hide(l);
         continue;

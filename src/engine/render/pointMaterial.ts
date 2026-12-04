@@ -13,6 +13,8 @@ import { AdditiveBlending, type Color, CustomBlending, OneFactor, ShaderMaterial
 export type PointFlavour = 'stars' | 'galaxies';
 
 const VS = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
 attribute vec2 cm;
 uniform vec3 uSpan; uniform float uSize; uniform float uK; uniform float uLum; uniform float uPx; uniform float uMinPx;
 uniform float uMaxPx; uniform float uCap; uniform float uSharp; uniform float uColMode; uniform vec3 uColor;
@@ -80,9 +82,11 @@ void main(){
   gl_PointSize = px;
   vA = min(a, uCap);
   if (mv.z > -1e-12) vA = 0.0;
+  #include <logdepthbuf_vertex>
 }`;
 
 const FS = /* glsl */ `
+#include <logdepthbuf_pars_fragment>
 varying vec3 vCol; varying float vA; varying float vK;
 #ifdef STARS
 varying float vS;
@@ -96,6 +100,7 @@ void main(){
   float g = exp(-r2 * vK);
 #endif
   gl_FragColor = vec4(vCol * vA * g, 1.0);
+  #include <logdepthbuf_fragment>
 }`;
 
 export interface PointMaterialOptions {
@@ -163,7 +168,8 @@ export function makePointMaterial(o: PointMaterialOptions): ShaderMaterial {
     uniforms: u,
     transparent: true,
     depthWrite: false,
-    depthTest: false,
+    // tested against the depth of solid bodies (planets hide the stars behind them), never written
+    depthTest: true,
     blending: CustomBlending,
     blendSrc: OneFactor,
     blendDst: OneFactor,

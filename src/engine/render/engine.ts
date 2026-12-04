@@ -25,6 +25,21 @@ import { SUN_POSITION } from '../core/units';
 import { LabelLayer } from '../labels/labels';
 import { Navigator } from '../nav/navigator';
 
+/**
+ * A perspective camera whose projection is divided by the near distance. Clip-space w is then the depth in units of
+ * the near plane, so three's logarithmic depth (log2(1 + w)) keeps its precision when the scene is measured in parsecs
+ * and the camera is 1e-7 pc from a planet. The projected (x/w, y/w) and the frustum are unchanged.
+ */
+class DepthCamera extends PerspectiveCamera {
+  override updateProjectionMatrix() {
+    super.updateProjectionMatrix();
+    this.projectionMatrix.multiplyScalar(1 / this.near);
+    this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
+  }
+}
+
+const FAR = 1e13;
+
 export interface FrameContext {
   now: number;
   dt: number;
@@ -104,7 +119,7 @@ export class Engine {
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.outputColorSpace = 'srgb-linear';
     this.scene.add(this.world);
-    this.camera = new PerspectiveCamera(50, 1, 1e-12, 1e13);
+    this.camera = new DepthCamera(50, 1, 1e-12, FAR);
     this.camera.rotation.order = 'YXZ';
     const gl2 = this.renderer.capabilities.isWebGL2;
     const ext = this.renderer.extensions;
@@ -295,21 +310,25 @@ export class Engine {
     const near = Math.min(Math.max(1e-16, ctx.s * 1e-3), Math.max(1e-16, ns * 0.3));
     if (Math.abs(this.camera.near / near - 1) > 0.2) {
       this.camera.near = near;
-      this.camera.far = 1e13;
+      this.camera.far = FAR;
       this.camera.updateProjectionMatrix();
     }
     const r = this.renderer;
+    // the renderer derives the log-depth constant from camera.far: give it the far distance in near-plane units
+    const cam = this.camera;
+    cam.far = FAR / cam.near;
     if (this.rt && this.post) {
       r.setRenderTarget(this.rt);
       r.setClearColor(new Color(0, 0, 0), 1);
       r.clear();
-      r.render(this.scene, this.camera);
+      r.render(this.scene, cam);
       r.setRenderTarget(null);
       r.render(this.post, this.postCam);
     } else {
       r.setClearColor(new Color(0.01, 0.013, 0.026), 1);
-      r.render(this.scene, this.camera);
+      r.render(this.scene, cam);
     }
+    cam.far = FAR;
     this.labels.place(ctx);
     for (const f of this.listeners) f(ctx);
   }

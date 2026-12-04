@@ -1,0 +1,103 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  color: #dfe6f2;
+  overflow: hidden;
+  font:
+    14px / 1.55 -apple-system,
+    BlinkMacSystemFont,
+    "PingFang SC",
+    "Noto Sans SC",
+    "Microsoft YaHei",
+    sans-serif;
+}
+.viewer {
+  position: fixed;
+  inset: 0;
+}
+.gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+.labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.lb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #c9d4e6;
+  opacity: 0;
+  transition: opacity 0.25s;
+  text-shadow:
+    0 0 3px #000,
+    0 0 6px #000;
+  padding-left: 9px;
+}
+.lb::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin-top: -2px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.7;
+}
+.lb.go {
+  cursor: pointer;
+}
+.lb.go::before {
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  background: none;
+  border: 1px solid currentColor;
+  box-sizing: border-box;
+}
+.lb.big,
+.lb.mw,
+.lb.huge,
+.lb.body {
+  font-size: 13px;
+  color: #eef3ff;
+}
+.lb.star {
+  color: #ffe9c4;
+}
+.lb.neb {
+  color: #ffb3cf;
+}
+.lb.ring {
+  color: #7d8aa3;
+  font-size: 11px;
+}
+.lb.ring::before {
+  display: none;
+}
+.lb.model {
+  color: #a9c3ff;
+}
+.lb.cmb {
+  color: #ffcf9a;
+}
+.lb.zoa {
+  color: #ff8f73;
+}
+.lb.cons {
+  color: #8fb3e8;
+  font-size: 11px;
+}
