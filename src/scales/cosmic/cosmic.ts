@@ -539,6 +539,10 @@ export class CosmicModule implements SceneModule {
     return w <= 0 || Math.abs(abs.dot(this.slabN) - this.slabDAbs) < w * 1.5;
   }
   private slabDAbs = 0;
+  /** 0..1: how far the slice has come in (eased in update) */
+  private slabK = 0;
+  /** 0..1: how far the filaments have come in */
+  private filK = 0;
 
   private makeLabels() {
     const e = this.engine;
@@ -719,7 +723,7 @@ export class CosmicModule implements SceneModule {
     const sM = s / MPC;
     let k = Math.min(40, Math.max(0.12, (1000 / Math.max(sM, 0.5)) ** 0.75));
     const w = this.filU.uSlabW.value;
-    if (w > 0) k *= Math.min(5, Math.max(1, Math.sqrt(s / (2 * w))));
+    if (w > 0) k *= Math.min(3, Math.max(1, Math.sqrt(s / (2 * w))));
     return k;
   }
 
@@ -752,12 +756,19 @@ export class CosmicModule implements SceneModule {
       this.liveKey = live;
       this.ds.allocate();
     }
-    // slice: a plane through the Milky Way, fixed in space, of fixed thickness
-    if (st.slab) {
+    // slice: a plane through the Milky Way, fixed in space, of fixed thickness. It comes and goes over 1.5 s: its
+    // thickness narrows from everything to the slice, and with it the exposure and the depth cue change (switched
+    // at once, the galaxies far away flashed bright as a scene with a slice began its flight)
+    const sk0 = this.slabK;
+    const step = (ctx.dt || 0.016) / 1.5;
+    this.slabK = Math.max(0, Math.min(1, this.slabK + Math.max(-step, Math.min(step, (st.slab ? 1 : 0) - this.slabK))));
+    const sk = smoothstep(0, 1, this.slabK);
+    let slabbing = this.slabK !== sk0;
+    if (sk > 0) {
       this.slabDAbs = SUN.dot(this.slabN);
       this.filU.uSlabN.value.copy(this.slabN);
       this.filU.uSlabD.value = this.slabDAbs - (this.fil ? this.fil.position.dot(this.slabN) : 0);
-      this.filU.uSlabW.value = slabThickness(st.slabW) / 2;
+      this.filU.uSlabW.value = slabThickness(st.slabW) / 2 / Math.max(sk * sk, 1e-4);
       // distance rings lie in the slice, around the Milky Way: the classic wedge diagram
       this.ringGroup.quaternion.setFromUnitVectors(UP, this.slabN);
     } else {
@@ -779,7 +790,8 @@ export class CosmicModule implements SceneModule {
     const ml = limitingMag(s, this.bright.get().mode === 'auto' ? Math.min(0, st.exposure) : st.exposure, EYE_OFFSET);
     // depth cue: around the centre of the view (none in a slice, which already isolates a layer); its floor keeps the
     // distant universe as a faint background, more of it with more compensation
-    const focus = st.slab ? 1e15 : ctx.fly ? Math.max(this.engine.nearestLandmark() * 2, 1e4) : s;
+    const f0 = ctx.fly ? Math.max(this.engine.nearestLandmark() * 2, 1e4) : s;
+    const focus = sk > 0.999 ? 1e15 : f0 / (1 - sk) ** 2;
     // capped well below 1, so that the distant survey never outshines the region looked at
     const far = Math.min(0.45, (0.15 + 1.5 * st.comp) / this.autoK);
     for (const P of this.ds.parts) {
@@ -802,7 +814,14 @@ export class CosmicModule implements SceneModule {
       this.isoFade.value = smoothstep(6e7, 2.5e8, s) * (1 - smoothstep(3e9, 8e9, s));
       this.iso.visible = st.iso && this.isoFade.value > 0.01;
     }
-    if (this.fil) this.fil.visible = st.fil && fade > 0.1;
+    // the filaments ease in and out too; with a slice they come only as it narrows (the whole volume's filaments at
+    // once were a glaring cyan mass)
+    const fs0 = this.filK;
+    this.filK = Math.max(0, Math.min(1, this.filK + Math.max(-step, Math.min(step, (st.fil ? 1 : 0) - this.filK))));
+    if (this.filK !== fs0) slabbing = true;
+    const fo = smoothstep(0, 1, this.filK) * (st.slab ? sk ** 3 : 1);
+    this.filU.uOp.value = 0.6 * fo;
+    if (this.fil) this.fil.visible = fo > 0.01 && fade > 0.1;
     if (this.cmb) {
       const o = st.cmb ? 0.9 * smoothstep(2.5e9, 1.2e10, s) : 0;
       const m = this.cmb.material as MeshBasicMaterial;
@@ -825,7 +844,7 @@ export class CosmicModule implements SceneModule {
       r.line.visible = o > 0.01 && this.ringGroup.visible;
       r.op = o;
     }
-    return false;
+    return slabbing;
   }
 
   private applyGains(ctx: FrameContext) {
