@@ -27,6 +27,16 @@ body {
 .viewer {
   position: fixed;
   inset: 0;
+  /* clicks and drags on the scene must not select the labels and buttons (the page turning blue) */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/* the prose of the caption card stays selectable, for copying */
+.caption p {
+  user-select: text;
+  -webkit-user-select: text;
 }
 .gl {
   position: absolute;

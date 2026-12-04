@@ -13,6 +13,7 @@ import {
   OrthographicCamera,
   PerspectiveCamera,
   PlaneGeometry,
+  Quaternion,
   Scene,
   ShaderChunk,
   ShaderMaterial,
@@ -119,6 +120,16 @@ export class Engine {
   private postCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private needs = true;
   private lastT = 0;
+  // adaptive resolution while moving: the resolution the quality setting allows, the learned share of it used while
+  // the view moves on a device that cannot keep up, and the frame-time statistics it is learned from
+  private dprFull = 1;
+  private dynK = 1;
+  private dynEma = 16;
+  private dynSlow = 0;
+  private dynFast = 0;
+  private lastRenderT = 0;
+  private prevQ = new Quaternion();
+  private prevP = new Vector3();
   private raf = 0;
   private listeners = new Set<(ctx: FrameContext) => void>();
   private tmp = new Vector3();
@@ -137,6 +148,7 @@ export class Engine {
       logarithmicDepthBuffer: true,
     });
     this.dpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.75 : 2);
+    this.dprFull = this.dpr;
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setClearColor(0x000000, 1);
     this.renderer.outputColorSpace = 'srgb-linear';
@@ -267,11 +279,48 @@ export class Engine {
 
   /** the render resolution: device pixels per CSS pixel, at most `cap` (the quality setting) */
   setDprCap(cap: number) {
-    const d = Math.min(window.devicePixelRatio || 1, cap);
+    this.dprFull = Math.min(window.devicePixelRatio || 1, cap);
+    this.applyDpr(this.dprFull);
+  }
+
+  private applyDpr(d: number) {
     if (d === this.dpr) return;
     this.dpr = d;
     this.renderer.setPixelRatio(d);
     this.resize();
+  }
+
+  /** While the view moves and frames take too long (fill-bound: millions of additive dots), render at a lower
+   * resolution, learned in steps and kept for the next movement; at rest, one sharp frame at the full resolution. */
+  private adaptResolution(now: number, moving: boolean) {
+    const dt = now - this.lastRenderT;
+    // how far the view moved since the last frame (radians, roughly): the long tail of the orbit damping and other
+    // sub-pixel drifts do not count as movement
+    const cam = this.camera;
+    const step = this.prevQ.angleTo(cam.quaternion) + this.prevP.distanceTo(cam.position) / Math.max(this.ctx.s, 1e-30);
+    this.prevQ.copy(cam.quaternion);
+    this.prevP.copy(cam.position);
+    if (!moving) return;
+    if (step < 4e-4) {
+      this.applyDpr(this.dprFull);
+      return;
+    }
+    // consecutive frames of one movement (a slow device may take a few hundred ms per frame)
+    if (dt < 500) {
+      this.dynEma += (Math.min(dt, 100) - this.dynEma) * 0.1;
+      this.dynSlow = this.dynEma > 24 ? this.dynSlow + 1 : 0;
+      this.dynFast = this.dynEma < 14 ? this.dynFast + 1 : 0;
+      if (this.dynSlow > 15 && this.dynK > 0.56) {
+        this.dynK = Math.max(0.55, this.dynK * 0.85);
+        this.dynSlow = 0;
+        this.dynEma = 18;
+      } else if (this.dynFast > 90 && this.dynK < 1) {
+        this.dynK = Math.min(1, this.dynK / 0.85);
+        this.dynFast = 0;
+      }
+    }
+    const d = Math.min(this.dprFull, Math.max(0.8, Math.round(this.dprFull * this.dynK * 20) / 20));
+    this.applyDpr(d);
   }
 
   resize = () => {
@@ -372,7 +421,13 @@ export class Engine {
     ctx.pxScale = this.pxScale();
     this.anchors.absolute(this.origin, ctx.camAbs).add(this.camera.position);
     for (const m of this.modules) moving = m.update(ctx) || moving;
-    if (!(this.needs || moving)) return;
+    if (!(this.needs || moving)) {
+      // at rest after moving at a reduced resolution: one sharp frame
+      if (this.dpr !== this.dprFull && now - this.lastRenderT > 200) this.applyDpr(this.dprFull);
+      return;
+    }
+    this.adaptResolution(now, moving);
+    this.lastRenderT = now;
     this.needs = false;
     // near plane: a fraction of the distance to the nearest surface, so planets close by are depth-sorted correctly
     let ns = Number.POSITIVE_INFINITY;

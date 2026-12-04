@@ -660,15 +660,18 @@ export class GalaxyModule implements SceneModule {
     const on = fade > 0.002 ? 1 : 0;
     const q = (x: number) => (x >= 1 ? 1 : 2 ** (Math.round(Math.log2(Math.max(x, 1e-3)) * 3) / 3));
     const fAll = q(on * Math.min(1, (4e5 / s) ** 1.5));
+    // the ordinary stars of the disc: from about 30 kpc the whole disc is in view and they pile up into light, so
+    // fewer of them cost nothing seen and save much of the work (not the sparse tracers: the halo streams need all)
+    const fPop = q(on * Math.min(1, (3e4 / s) ** 0.75, (4e5 / s) ** 1.5));
     const fNb = q(on * Math.min(1, (1500 / s) ** 2));
-    const fracKey = `${fAll}|${fNb}`;
+    const fracKey = `${fAll}|${fPop}|${fNb}`;
     const liveKey = `${on}|${Object.values(st.layers).join()}|${st.budget}|${st.sys}|${fracKey}`;
     if (liveKey !== this.liveKey) {
       this.liveKey = liveKey;
       for (const d of this.datasets) {
         for (const L of d.layers.values()) {
           L.fade = on;
-          L.frac = L.spec.id === 'nb' ? Math.min(fAll, fNb) : fAll;
+          L.frac = L.spec.id === 'nb' ? Math.min(fAll, fNb) : POPS.includes(L.spec.id) ? fPop : fAll;
         }
         d.allocate();
       }

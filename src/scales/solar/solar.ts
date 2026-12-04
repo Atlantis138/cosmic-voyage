@@ -481,31 +481,58 @@ export class SolarModule implements SceneModule {
   }
 
   // ---------------- orbits ----------------
+  // Sampled densely around the body and sparsely on the far side (x = x0 + u|u|/2, u in [-1, 1]): a close-up of a
+  // planet then shows a smooth track through it, not a chord passing beside it, for the same number of points.
   private orbitPoints(b: Body): number[] {
-    const N = 256;
+    const N = 512;
     const pts: number[] = [];
     const d = b.def;
     const ae = d.ae && (d.kind !== 'moon' || d.id === 'moon' || d.parent === 'jupiter');
+    const v = new Vector3();
+    // the track as a function of x in [0, 1]: one period, centred on now for the integrated orbits
+    let at: (x: number) => Vector3;
+    let x0 = 0.5;
     if (ae) {
       const P = PERIOD[d.id];
-      const v = new Vector3();
       const jm0 = this.lastJd;
-      for (let i = 0; i <= N; i++) {
-        const jd = jm0 - P / 2 + (P * i) / N;
+      at = (x) => {
+        const jd = jm0 - P / 2 + P * x;
         if (b.parent) this.spread(b, this.moonRel(b, jd, v), v);
         else this.helio(b, jd, v);
-        pts.push(v.x, v.y, v.z);
-      }
+        return v;
+      };
     } else {
       const el = d.el!;
       const p = [0, 0, 0];
-      const v = new Vector3();
-      for (let i = 0; i <= N; i++) {
-        orbitPoint(el, (i / N) * 2 * Math.PI, p);
+      at = (x) => {
+        orbitPoint(el, x * 2 * Math.PI, p);
         if (b.parent) this.spread(b, this.parentEquatorial(b.parent, p, v).multiplyScalar(AU), v);
         else eclipticToFrame(p[0] * AU, p[1] * AU, p[2] * AU, v);
-        pts.push(v.x, v.y, v.z);
+        return v;
+      };
+      // where the body is now along this closed ellipse
+      let best = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < 128; i++) {
+        const dd = at(i / 128).distanceToSquared(b.disp);
+        if (dd < best) {
+          best = dd;
+          x0 = i / 128;
+        }
       }
+      const c = x0;
+      for (let i = -32; i <= 32; i++) {
+        const x = c + i / (128 * 32);
+        const dd = at(x).distanceToSquared(b.disp);
+        if (dd < best) {
+          best = dd;
+          x0 = x;
+        }
+      }
+    }
+    for (let i = 0; i <= N; i++) {
+      const u = (2 * i) / N - 1;
+      at(x0 + 0.5 * u * Math.abs(u));
+      pts.push(v.x, v.y, v.z);
     }
     return pts;
   }
@@ -517,8 +544,9 @@ export class SolarModule implements SceneModule {
     const stale =
       !b.orbit ||
       (b.parent && Math.abs(this.k - b.orbitK) > 1e-3) ||
-      (d.ae && Math.abs(this.lastJd - b.orbitJd) > (P || 365) / 64) ||
-      (b.parent && !d.ae && Math.abs(this.lastJd - b.orbitJd) > 30);
+      (d.ae && Math.abs(this.lastJd - b.orbitJd) > (P || 365) / 256) ||
+      // the dense stretch follows the body; only for tracks on screen (fast moons with the clock running)
+      (!d.ae && b.orbit?.line.visible && Math.abs(this.lastJd - b.orbitJd) > (P || 365) / 256);
     if (!stale) return;
     b.orbitJd = this.lastJd;
     b.orbitK = this.k;

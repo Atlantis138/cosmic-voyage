@@ -174,12 +174,10 @@ export class PointDataset {
       }
     }
     const ps = this.parts.filter((P) => P.layer.live && !P.layer.spec.full && this.active(P));
-    // a layer being thinned (frac < 1) takes that fraction of its share; when every layer is thinned the budget
-    // itself shrinks, so a dataset seen from far away draws fewer points in all
-    const fmax = ps.reduce((m, P) => Math.max(m, Math.min(1, P.layer.frac)), 0);
-    const rest = Math.max(0, this.budget - nc) * fmax;
-    const want = (P: PointPart, f: number) =>
-      Math.round(P.m.count * Math.min(1, f * (P.layer.spec.share || 1)) * Math.min(1, P.layer.frac));
+    // each layer gets its share of the budget as if none were thinned, then keeps the fraction `frac` of it: a thinned
+    // layer draws fewer points and the others do not take up what it leaves (the point is to save the work)
+    const rest = Math.max(0, this.budget - nc);
+    const want = (P: PointPart, f: number) => Math.round(P.m.count * Math.min(1, f * (P.layer.spec.share || 1)));
     const sum = (f: number) => ps.reduce((s, P) => s + want(P, f), 0);
     let lo = 0;
     let hi = 1;
@@ -190,7 +188,7 @@ export class PointDataset {
         if (sum(mid) > rest) hi = mid;
         else lo = mid;
       }
-    for (const P of ps) P.target = want(P, lo);
+    for (const P of ps) P.target = Math.round(want(P, lo) * Math.min(1, P.layer.frac));
     if (this.manifest) {
       this.pump();
       this.updateDraw();

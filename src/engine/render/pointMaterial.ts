@@ -137,6 +137,8 @@ void main(){
   gl_PointSize = px;
   vA = min(a, uCap);
   if (mv.z > -1e-12) vA = 0.0;
+  // a dot too faint to matter even where a thousand overlap: dropped here, before any of its pixels are shaded
+  if (vA < 2e-6) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; }
 }`;
 
 const FS = /* glsl */ `
