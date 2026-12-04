@@ -752,6 +752,21 @@ export class GalaxyModule implements SceneModule {
     for (const d of this.datasets) d.depthsAlong(origin, dir, tan2, out);
   }
 
+  nearest(p: Vector3, out?: Vector3): number {
+    if (this.fade < 0.3) return Number.POSITIVE_INFINITY;
+    let d = Number.POSITIVE_INFINITY;
+    for (const ds of this.datasets) {
+      const x = ds.nearest(p, undefined, this.nTmp);
+      if (x < d) {
+        d = x;
+        out?.copy(this.nTmp);
+      }
+    }
+    // a star is a dot: coming closer than about 0.2 pc (40 000 AU) shows nothing more
+    return d + 0.2;
+  }
+  private nTmp = new Vector3();
+
   get busy(): boolean {
     return this.datasets.some((d) => d.busy);
   }

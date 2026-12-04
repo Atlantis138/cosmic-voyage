@@ -107,6 +107,10 @@ export interface SceneModule {
   surfaceDistance?(): number;
   /** distances along a pick ray of what the module draws there */
   pick?(origin: Vector3, dir: Vector3, tan2: number, out: number[]): void;
+  /** how far a point (render space) is from the nearest thing the module draws (Infinity if none): the distance to
+   * it plus the closest approach that still shows something (a star is a dot however close one comes); the thing's
+   * position goes to `out` */
+  nearest?(p: Vector3, out?: Vector3): number;
   onResize?(ctx: FrameContext): void;
 }
 
@@ -419,6 +423,29 @@ export class Engine {
     for (const l of this.landmarks()) d = Math.min(d, Math.max(l.pos.distanceTo(c) - (l.r || 0), (l.r || 0) * 0.02, 1e-14));
     return d;
   }
+
+  /** how far a point (render space) is from the nearest thing drawn (pc): a landmark's surface, or a star or galaxy
+   * (see SceneModule.nearest); the thing's position goes to `out` */
+  contentDistance(p: Vector3, out?: Vector3): number {
+    let d = Number.POSITIVE_INFINITY;
+    for (const l of this.landmarks()) {
+      const x = Math.max(l.pos.distanceTo(p) - (l.r || 0), 0);
+      if (x < d) {
+        d = x;
+        out?.copy(l.pos);
+      }
+    }
+    for (const m of this.modules) {
+      if (!m.nearest) continue;
+      const x = m.nearest(p, this.cdTmp);
+      if (x < d) {
+        d = x;
+        out?.copy(this.cdTmp);
+      }
+    }
+    return d;
+  }
+  private cdTmp = new Vector3();
 
   private frame(now: number) {
     const dt = Math.min(0.05, (now - (this.lastT || now)) / 1000);

@@ -890,6 +890,11 @@ export class CosmicModule implements SceneModule {
     this.ds.depthsAlong(origin, dir, tan2, out, (L) => L.spec.id === 'void');
   }
 
+  nearest(p: Vector3, out?: Vector3): number {
+    // a galaxy is a dot too: closer than about 20 kpc (its own size) shows nothing more
+    return this.fade < 0.3 ? Number.POSITIVE_INFINITY : this.ds.nearest(p, (L) => L.spec.id === 'void', out) + 2e4;
+  }
+
   get busy(): boolean {
     return this.ds.busy;
   }

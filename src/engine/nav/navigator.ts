@@ -226,6 +226,10 @@ export class Navigator {
       this.tween.t0.add(delta);
       this.tween.c0.add(delta);
     }
+    if (this.slide) {
+      this.slide.from.add(delta);
+      this.slide.to.add(delta);
+    }
     this.engine.camera.updateMatrixWorld();
   }
 
@@ -438,7 +442,17 @@ export class Navigator {
       // the minimum orbit distance: just above the surface of the followed body
       const f = this.engine.follow;
       const a = f && this.engine.anchors.has(f) ? this.engine.anchors.get(f) : null;
-      this.controls.minDistance = a?.radius ? a.radius * 1.15 : 1e-13;
+      if (this.slide && this.tween) this.slide = null;
+      if (this.slide) {
+        const k = Math.min(1, (now - this.slide.s) / 350);
+        this.controls.target.lerpVectors(this.slide.from, this.slide.to, k * k * (3 - 2 * k));
+        if (k >= 1) this.slide = null;
+        moving = true;
+      }
+      // a flight or a pan may have brought the camera closer than the last limit: it never pushes the camera out
+      const dT = cam.position.distanceTo(this.controls.target);
+      if (Number.isFinite(dT) && !(this.minR <= dT)) this.minR = Math.max(1e-13, dT);
+      this.controls.minDistance = Math.max(a?.radius ? a.radius * 1.15 : 0, this.minR);
       if (!this.tween) changed = this.controls.update() || this.controls.autoRotate;
     }
     const fov = this.fovDeg;
@@ -480,6 +494,7 @@ export class Navigator {
       }
     }
     if (z) {
+      this.zoomStart();
       this.kbOff.copy(cam.position).sub(c.target);
       const len = Math.min(c.maxDistance, Math.max(c.minDistance, this.kbOff.length() * Math.exp(-z * 1.4 * dt)));
       cam.position.copy(c.target).add(this.kbOff.setLength(len));
@@ -564,47 +579,85 @@ export class Navigator {
   }
 
   private zoomT = 0;
+  /** the closest the orbit may come to its centre when following nothing (set when a zoom starts, see zoomStart) */
+  private minR = 1e-13;
+  /** the orbit centre gliding onto what is looked at (see zoomStart) */
+  private slide: { s: number; from: Vector3; to: Vector3 } | null = null;
   private orbitTouches = new Set<number>();
   private vT = new Vector3();
 
-  /** At the start of a zoom in orbit mode, out beyond the Milky Way: when the orbit centre is in empty space (it was
-   * dragged off between the galaxies: every landmark is farther from it than the camera is) but a landmark (the Milky
-   * Way, a group, a cluster) lies near the middle of the view, the centre moves along the line of sight to that
-   * landmark's depth. The picture does not change; the zoom then heads for what is seen instead of for an empty point. */
-  private anchorZoom() {
+  /** Orbit mode takes its centre for what is being looked at: the zoom heads for it, and the scale of the view (which
+   * decides what is drawn) is the distance to it. Panning can leave it anywhere, also in empty space (an off-centre
+   * pinch moves it too): then zooming in only closes in on nothing, past which the view could go on for tens of
+   * powers of ten without anything changing on the screen, and all of them had to be zoomed back out. So at the start
+   * of every zoom the centre is checked against what is drawn:
+   * 1. something drawn near it (within a quarter of the viewing distance): it is what is looked at, nothing changes;
+   * 2. else, what lies in the middle of the view becomes the centre, which glides onto it: a landmark (the Sun, a
+   *    planet, the Galactic centre, a galaxy group) within about 60 px of the middle; or else the nearest star or
+   *    galaxy within about 20 px, at most a hundred times farther than the centre was;
+   * 3. the zoom stops at a tenth of how far the centre is from what is drawn (Engine.contentDistance: a body's
+   *    surface, or a star or galaxy plus the closest approach that still shows something), never further out than the
+   *    camera already is, so it does not jump. No zoom can sink into scales where nothing is drawn. */
+  private zoomStart() {
     const now = performance.now();
     const fresh = now - this.zoomT > 400;
     this.zoomT = now;
-    if (!fresh || this.mode === 'fly' || this.tween || this.engine.follow) return;
+    // (following a body only carries the frame along with it: the centre is still checked)
+    if (!fresh || this.mode === 'fly' || this.tween) return;
     const e = this.engine;
     const cam = e.camera.position;
     const t = this.controls.target;
     const dT = cam.distanceTo(t);
-    // within the Galaxy its stars fill the space: an empty centre there is just a point among them
-    if (dT <= 0 || this.vT.copy(t).sub(cam).add(e.ctx.camAbs).length() < 5e4) return;
-    const dir = this.vD.copy(t).sub(cam).divideScalar(dT);
-    const lms = e.landmarks();
-    let near = Number.POSITIVE_INFINITY;
-    for (const l of lms) near = Math.min(near, l.pos.distanceTo(t));
-    if (near <= dT) return;
-    // the landmark closest to the middle of the view, within about 60 px of it
-    const tanMax = (60 * 2 * Math.tan((e.camera.fov * D2R) / 2)) / innerHeight;
-    let best = 0;
-    let bestTan = tanMax;
-    for (const l of lms) {
+    if (!(dT > 0) || !Number.isFinite(dT)) return;
+    let dc = e.contentDistance(t);
+    if (dc > 0.25 * dT) {
+      const dir = this.vD.copy(t).sub(cam).divideScalar(dT);
+      let to = this.landmarkAt(dir, 60)?.pos ?? null;
+      if (!to) {
+        const D = this.nearestAlong(dir, 20);
+        if (D > 0 && D < 100 * dT) {
+          to = new Vector3();
+          e.contentDistance(this.vT.copy(cam).addScaledVector(dir, D), to);
+        }
+      }
+      if (to) {
+        this.slide = { s: now, from: t.clone(), to };
+        dc = e.contentDistance(to);
+      }
+      e.dirty();
+    }
+    this.minR = Math.max(1e-13, Math.min(dT, Number.isFinite(dc) ? 0.1 * dc : 1e-13));
+  }
+
+  /** the landmark nearest to a direction from the camera, within `px` pixels of it */
+  private landmarkAt(dir: Vector3, px: number): { pos: Vector3 } | null {
+    const e = this.engine;
+    const cam = e.camera.position;
+    let bestTan = (px * 2 * Math.tan((e.camera.fov * D2R) / 2)) / innerHeight;
+    let best: { pos: Vector3 } | null = null;
+    for (const l of e.landmarks()) {
       const v = this.vT.copy(l.pos).sub(cam);
       const along = v.dot(dir);
       if (along <= 0) continue;
       const tn = Math.sqrt(Math.max(0, v.lengthSq() - along * along)) / along;
       if (tn < bestTan) {
         bestTan = tn;
-        best = along;
+        // landmarks are refilled on every call: keep a copy
+        best = { pos: l.pos.clone() };
       }
     }
-    if (best > 0) {
-      t.copy(cam).addScaledVector(dir, best);
-      e.dirty();
-    }
+    return best;
+  }
+
+  /** the depth of the nearest thing drawn within `px` pixels of a direction from the camera (0 if none) */
+  private nearestAlong(dir: Vector3, px: number): number {
+    const cam = this.engine.camera;
+    const tan = (px * 2 * Math.tan((cam.fov * D2R) / 2)) / innerHeight;
+    const ds: number[] = [];
+    for (const m of this.engine.modules) m.pick?.(cam.position, dir, tan * tan, ds);
+    let d = Number.POSITIVE_INFINITY;
+    for (const x of ds) if (x > 0 && x < d) d = x;
+    return Number.isFinite(d) ? d : 0;
   }
 
   /** double click / tap: orbit -> that point becomes the centre and the camera moves in; fly -> turn to it */
@@ -666,12 +719,13 @@ export class Navigator {
     }
     if (e.pointerType !== 'mouse') this.drag.t0 = { x: e.clientX, y: e.clientY, s: performance.now() };
     if (this.mode !== 'fly') {
+      this.slide = null;
       // a second finger: a pinch (zoom) begins
       if (e.pointerType === 'touch') {
         this.orbitTouches.add(e.pointerId);
         if (this.orbitTouches.size === 2) {
           this.zoomT = 0;
-          this.anchorZoom();
+          this.zoomStart();
         }
       }
       return;
@@ -739,8 +793,7 @@ export class Navigator {
   private wheel = (e: WheelEvent) => {
     if (this.mode !== 'fly') {
       this.tween = null;
-      if (e.deltaY < 0) this.anchorZoom();
-      else this.zoomT = performance.now();
+      this.zoomStart();
       return;
     }
     e.preventDefault();

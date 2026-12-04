@@ -300,6 +300,34 @@ export class PointDataset {
   }
 
   /** visible points within `rpx` pixels of a ray: their distances along it (for picking a depth) */
+  /** distance from `p` to the nearest point drawn (Infinity if none); its position goes to `out` */
+  nearest(p: Vector3, skip?: (L: PointLayer) => boolean, out?: Vector3): number {
+    const c = new Vector3();
+    let best = Number.POSITIVE_INFINITY;
+    for (const P of this.parts) {
+      if (!P.layer.live || !this.active(P) || !P.drawn || skip?.(P.layer)) continue;
+      P.group.getWorldPosition(c);
+      c.subVectors(p, c);
+      const sp = P.mat.uniforms.uSpan.value as Vector3;
+      for (const ch of P.chunks) {
+        if (!ch?.visible) continue;
+        const a = ch.geometry.attributes.position.array as Int16Array;
+        const n = Math.min(ch.geometry.drawRange.count, a.length / 3);
+        for (let k = 0; k < n; k++) {
+          const x = ((a[k * 3] / 32767) * 0.5 + 0.5) * sp.x - c.x;
+          const y = ((a[k * 3 + 1] / 32767) * 0.5 + 0.5) * sp.y - c.y;
+          const z = ((a[k * 3 + 2] / 32767) * 0.5 + 0.5) * sp.z - c.z;
+          const d2 = x * x + y * y + z * z;
+          if (d2 < best) {
+            best = d2;
+            out?.set(x, y, z).add(p);
+          }
+        }
+      }
+    }
+    return Math.sqrt(best);
+  }
+
   depthsAlong(origin: Vector3, dir: Vector3, tan2: number, out: number[], skip?: (L: PointLayer) => boolean) {
     const c = new Vector3();
     const sp = new Vector3();
