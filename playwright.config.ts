@@ -1,5 +1,7 @@
 import { defineConfig } from '@playwright/test';
 
+declare const process: { env: Record<string, string | undefined> };
+
 // PW_CHROMIUM: path of a Chromium to use instead of Playwright's own download (e.g. in a container that has one).
 // The WebGL flags let headless Chromium render with its software rasteriser when there is no GPU.
 export default defineConfig({
