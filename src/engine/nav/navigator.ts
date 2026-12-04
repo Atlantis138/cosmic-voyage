@@ -1,0 +1,604 @@
+// Two ways to move (ported from the Gaia and cosmic-web pages) and camera flights across scales.
+//
+// 沙盘 (orbit): OrbitControls around a centre; double-click picks a new centre at the depth of what is under the cursor.
+// 漫游 (fly): first-person flight without roll; the speed follows the scale of the place (a fraction of the distance to
+//   the nearest landmark per second), so one can drift among planets and still cross the Galaxy in seconds.
+// Flights: the zoom is interpolated in log-distance; when the destination is far compared with both the start and end
+// distances, the path first rises (zooms out) and comes down again; the centre moves at a constant screen speed, which
+// means most of its travel happens while the view is wide (the idea of van Wijk & Nuij 2003).
+import { Quaternion, Spherical, Vector3 } from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { D2R } from '../core/units';
+import type { Engine } from '../render/engine';
+
+export type NavMode = 'orbit' | 'fly';
+
+export interface ViewSpec {
+  /** anchor the target is given relative to ('gc', 'sun', 'earth', ...) */
+  anchor: string;
+  /** centre of the view relative to the anchor (pc) */
+  target: [number, number, number];
+  /** camera offset from the centre (pc) */
+  cam: [number, number, number];
+  fly?: boolean;
+  /** keep riding along with the anchor afterwards (planets) */
+  follow?: boolean;
+  /** up direction of the orbit controls (defaults to the north Galactic pole) */
+  up?: [number, number, number];
+}
+
+interface Tween {
+  t0: Vector3;
+  c0: Vector3;
+  t1: () => Vector3;
+  dir1: Vector3;
+  r1: number;
+  s: number;
+  d: number;
+  L0: number;
+  L1: number;
+  h: number;
+  g: Float64Array;
+}
+
+const MOVE = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'KeyA',
+  'KeyD',
+  'KeyW',
+  'KeyS',
+  'KeyQ',
+  'KeyE',
+  'Equal',
+  'Minus',
+  'NumpadAdd',
+  'NumpadSubtract',
+]);
+const SPEEDKEY: Record<string, number> = { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1 };
+const Y = new Vector3(0, 1, 0);
+
+function typing(e: KeyboardEvent): boolean {
+  const t = e.target as HTMLElement | null;
+  if (!t?.closest) return false;
+  return !!(
+    t.closest('select,textarea,dialog,input[type=range]') ||
+    (t.matches('input') && !/checkbox|radio/.test((t as HTMLInputElement).type))
+  );
+}
+
+export class Navigator {
+  readonly controls: OrbitControls;
+  mode: NavMode = 'orbit';
+  yaw = 0;
+  pitch = 0;
+  lvl = 0;
+  joy: [number, number] = [0, 0];
+  spin = false;
+  touch = matchMedia('(pointer:coarse)').matches;
+  readonly vel = new Vector3();
+  private held: Record<string, boolean> = {};
+  private tween: Tween | null = null;
+  private lookTween: { s: number; y0: number; p0: number; y1: number; p1: number } | null = null;
+  private drag: {
+    p: Record<number, { x: number; y: number }>;
+    n: number;
+    d0: number;
+    t0?: { x: number; y: number; s: number } | null;
+    tap?: { x: number; y: number; s: number } | null;
+    lastDbl?: number;
+  } = {
+    p: {},
+    n: 0,
+    d0: 0,
+  };
+  private fov = { orbit: 50, fly: 66 };
+  private listeners = new Set<() => void>();
+  private vF = new Vector3();
+  private vR = new Vector3();
+  private vD = new Vector3();
+  private up = new Vector3(0, 1, 0);
+  private kbSph = new Spherical();
+  private kbOff = new Vector3();
+  private kbV = new Vector3();
+  private onTweenEnd: (() => void) | null = null;
+
+  constructor(readonly engine: Engine) {
+    const cam = engine.camera;
+    const c = new OrbitControls(cam, engine.canvas);
+    c.enableDamping = true;
+    c.dampingFactor = 0.08;
+    c.rotateSpeed = 0.6;
+    c.zoomSpeed = 1.15;
+    c.minDistance = 1e-13;
+    c.maxDistance = 6e10;
+    c.screenSpacePanning = true;
+    c.addEventListener('change', engine.dirty);
+    c.addEventListener('start', () => {
+      this.tween = null;
+    });
+    this.controls = c;
+    const cv = engine.canvas;
+    addEventListener('keydown', this.keydown);
+    addEventListener('keyup', this.keyup);
+    addEventListener('blur', this.blur);
+    cv.addEventListener('pointerdown', this.pdown);
+    cv.addEventListener('pointermove', this.pmove);
+    cv.addEventListener('pointerup', this.pup);
+    cv.addEventListener('pointercancel', this.pup);
+    cv.addEventListener('dblclick', this.dbl);
+    cv.addEventListener('wheel', this.wheel, { passive: false });
+  }
+
+  dispose() {
+    removeEventListener('keydown', this.keydown);
+    removeEventListener('keyup', this.keyup);
+    removeEventListener('blur', this.blur);
+    this.controls.dispose();
+  }
+
+  subscribe(f: () => void): () => void {
+    this.listeners.add(f);
+    return () => this.listeners.delete(f);
+  }
+
+  private emit() {
+    for (const f of this.listeners) f();
+  }
+
+  get flying(): boolean {
+    return !!this.tween;
+  }
+
+  /** characteristic scale of the view (pc) */
+  scale(): number {
+    const cam = this.engine.camera.position;
+    if (this.mode === 'fly' && !this.tween) return Math.max(1e-14, this.engine.nearestLandmark() * 2);
+    return Math.max(1e-14, cam.distanceTo(this.controls.target));
+  }
+
+  /** when the origin moves by `delta` (pc), everything held in render space moves with it */
+  shift(delta: Vector3) {
+    this.engine.camera.position.add(delta);
+    this.controls.target.add(delta);
+    if (this.tween) {
+      this.tween.t0.add(delta);
+      this.tween.c0.add(delta);
+    }
+    this.engine.camera.updateMatrixWorld();
+  }
+
+  setUp(u: Vector3) {
+    this.up.copy(u).normalize();
+    this.engine.camera.up.copy(this.up);
+    const c = this.controls as unknown as { _quat: Quaternion; _quatInverse: Quaternion };
+    c._quat.setFromUnitVectors(this.up, Y);
+    c._quatInverse.copy(c._quat).invert();
+    this.engine.dirty();
+  }
+
+  flySpeed(): number {
+    return Math.min(3e10, Math.max(1e-13, 0.4 * this.engine.nearestLandmark())) * 2 ** this.lvl;
+  }
+
+  private focusR(): number {
+    return Math.min(2e10, Math.max(1e-13, 0.8 * this.engine.nearestLandmark()));
+  }
+
+  private fwd(v: Vector3): Vector3 {
+    // yaw / pitch relative to the up direction
+    v.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    return v.applyQuaternion(new Quaternion().setFromUnitVectors(Y, this.up));
+  }
+
+  private syncYawPitch() {
+    const v = this.engine.camera.getWorldDirection(this.vF).applyQuaternion(new Quaternion().setFromUnitVectors(this.up, Y));
+    this.yaw = Math.atan2(-v.x, -v.z);
+    this.pitch = Math.asin(Math.max(-1, Math.min(1, v.y)));
+  }
+
+  private applyYawPitch() {
+    const cam = this.engine.camera;
+    cam.quaternion.setFromUnitVectors(Y, this.up);
+    const q = new Quaternion()
+      .setFromAxisAngle(Y, this.yaw)
+      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), this.pitch));
+    cam.quaternion.multiply(q);
+  }
+
+  setMode(m: NavMode) {
+    if (m === this.mode) return;
+    this.mode = m;
+    if (m === 'fly') {
+      this.syncYawPitch();
+      this.vel.set(0, 0, 0);
+      this.controls.enabled = false;
+    } else {
+      this.lookTween = null;
+      this.controls.target.copy(this.engine.camera.position).add(this.fwd(this.vF).multiplyScalar(this.focusR()));
+      this.controls.enabled = true;
+    }
+    this.engine.dirty();
+    this.emit();
+  }
+
+  speedStep(d: number) {
+    this.lvl = Math.max(-6, Math.min(6, this.lvl + d));
+    this.emit();
+  }
+
+  setSpin(on: boolean) {
+    this.spin = on;
+    this.controls.autoRotate = on;
+    this.controls.autoRotateSpeed = 0.35;
+    this.engine.dirty();
+  }
+
+  /** fly so that `targetFn()` (render space, re-evaluated during the flight) ends up at distance R in direction dir */
+  flyTo(targetFn: () => Vector3, R: number, dir?: Vector3, onEnd?: () => void) {
+    const cam = this.engine.camera;
+    const t0 = this.controls.target.clone();
+    const c0 = cam.position.clone();
+    if (this.mode === 'fly') t0.copy(c0).add(this.fwd(this.vF).multiplyScalar(this.focusR()));
+    const T1 = targetFn();
+    const d1 = (dir ? dir.clone() : c0.clone().sub(T1)).normalize();
+    if (!Number.isFinite(d1.x) || d1.lengthSq() < 0.5) d1.copy(Y);
+    const r0 = Math.max(1e-14, c0.distanceTo(t0));
+    const r1 = Math.max(1e-14, R);
+    const L0 = Math.log(r0);
+    const L1 = Math.log(r1);
+    const dist = T1.distanceTo(t0);
+    const Lp = Math.log(Math.max(dist * 1.2, 1e-14));
+    const h = Lp > Math.max(L0, L1) + Math.log(1.5) ? Lp - (L0 + L1) / 2 : 0;
+    const tw: Tween = { t0, c0, t1: targetFn, dir1: d1, r1, s: performance.now(), d: 0, L0, L1, h, g: new Float64Array(65) };
+    // target progress: proportional to the distance flown so far at the current zoom (constant screen speed)
+    let acc = 0;
+    tw.g[0] = 0;
+    for (let i = 1; i <= 64; i++) {
+      const e0 = (i - 1) / 64;
+      const e1 = i / 64;
+      acc += (Math.exp(this.logR(tw, e0)) + Math.exp(this.logR(tw, e1))) / 2;
+      tw.g[i] = acc;
+    }
+    for (let i = 0; i <= 64; i++) tw.g[i] /= acc || 1;
+    const decades = Math.abs(L1 - L0) / Math.LN10 + (2 * h) / Math.LN10;
+    tw.d = Math.min(8000, Math.max(1800, 1500 + 380 * decades));
+    this.tween = tw;
+    this.onTweenEnd = onEnd ?? null;
+    this.lookTween = null;
+    this.vel.set(0, 0, 0);
+    this.engine.dirty();
+  }
+
+  private logR(t: Tween, e: number): number {
+    return t.L0 + (t.L1 - t.L0) * e + t.h * 4 * e * (1 - e);
+  }
+
+  /** go to a view: the anchor-relative target and camera offset are converted to render space */
+  goView(v: ViewSpec, instant = false, onEnd?: () => void) {
+    const e = this.engine;
+    e.follow = v.follow ? v.anchor : null;
+    if (v.up) this.setUp(new Vector3(...v.up));
+    else this.setUp(Y);
+    const off = new Vector3(...v.cam);
+    const fit = this.fitK();
+    const tFn = () => e.anchorLocal(v.anchor, new Vector3()).add(new Vector3(...v.target));
+    if (v.fly) this.setMode('fly');
+    else this.setMode('orbit');
+    const R = off.length() * (v.fly ? 1 : fit);
+    if (instant) {
+      const t = tFn();
+      this.controls.target.copy(t);
+      e.camera.position.copy(t).add(off.clone().normalize().multiplyScalar(R));
+      e.camera.lookAt(t);
+      if (this.mode === 'fly') {
+        this.syncYawPitch();
+        this.applyYawPitch();
+      }
+      this.tween = null;
+      e.dirty();
+      onEnd?.();
+      return;
+    }
+    if (v.fly) {
+      // fly views: the camera ends at target + cam, looking at the target
+      this.flyTo(tFn, off.length(), off, onEnd);
+      return;
+    }
+    this.flyTo(tFn, R, off, onEnd);
+  }
+
+  /** pull back on portrait screens */
+  fitK(): number {
+    const a = innerWidth / innerHeight;
+    return a < 1.2 ? (1.2 / a) ** 0.75 : 1;
+  }
+
+  private stepTween(now: number): boolean {
+    const tw = this.tween;
+    if (!tw) return false;
+    const u = Math.min(1, (now - tw.s) / tw.d);
+    const e = u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2;
+    const k = e * 64;
+    const i = Math.min(63, Math.floor(k));
+    const g = tw.g[i] + (tw.g[i + 1] - tw.g[i]) * (k - i);
+    const T1 = tw.t1();
+    const tg = tw.t0.clone().lerp(T1, g);
+    const d0 = tw.c0.clone().sub(tw.t0).normalize();
+    const dir = d0.lerp(tw.dir1, e);
+    if (dir.lengthSq() < 1e-8) dir.copy(this.up);
+    dir.normalize();
+    const r = Math.exp(this.logR(tw, e));
+    this.controls.target.copy(tg);
+    this.engine.camera.position.copy(tg).add(dir.multiplyScalar(r));
+    this.engine.camera.lookAt(tg);
+    if (this.mode === 'fly') this.syncYawPitch();
+    if (u >= 1) {
+      this.tween = null;
+      const f = this.onTweenEnd;
+      this.onTweenEnd = null;
+      f?.();
+      this.emit();
+    }
+    return true;
+  }
+
+  update(dt: number, now: number): boolean {
+    const cam = this.engine.camera;
+    let moving = this.stepTween(now);
+    let changed = false;
+    if (this.mode === 'fly') changed = this.flyUpdate(dt, now);
+    else {
+      moving = this.keyMove(dt) || moving;
+      // the minimum orbit distance: just above the surface of the followed body
+      const f = this.engine.follow;
+      const a = f && this.engine.anchors.has(f) ? this.engine.anchors.get(f) : null;
+      this.controls.minDistance = a?.radius ? a.radius * 1.15 : 1e-13;
+      if (!this.tween) changed = this.controls.update() || this.controls.autoRotate;
+    }
+    const fov = this.fov[this.mode];
+    if (Math.abs(cam.fov - fov) > 0.02) {
+      cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5));
+      cam.updateProjectionMatrix();
+      moving = true;
+    }
+    return moving || changed;
+  }
+
+  private keyMove(dt: number): boolean {
+    const h = this.held;
+    const x = (h.ArrowLeft || h.KeyA ? 1 : 0) - (h.ArrowRight || h.KeyD ? 1 : 0);
+    const v = (h.ArrowUp || h.KeyW ? 1 : 0) - (h.ArrowDown || h.KeyS ? 1 : 0);
+    const z = (h.Equal || h.NumpadAdd || h.KeyE ? 1 : 0) - (h.Minus || h.NumpadSubtract || h.KeyQ ? 1 : 0);
+    if (!x && !v && !z) return false;
+    const cam = this.engine.camera;
+    const c = this.controls;
+    this.kbOff.copy(cam.position).sub(c.target);
+    if (h.shift && (x || v)) {
+      const r = this.kbOff.length() * 0.7 * dt;
+      this.kbV.setFromMatrixColumn(cam.matrix, 0).multiplyScalar(-x * r);
+      c.target.add(this.kbV);
+      cam.position.add(this.kbV);
+      this.kbV.setFromMatrixColumn(cam.matrix, 1).multiplyScalar(v * r);
+      c.target.add(this.kbV);
+      cam.position.add(this.kbV);
+    } else if (x || v) {
+      const q = new Quaternion().setFromUnitVectors(this.up, Y);
+      this.kbOff.applyQuaternion(q);
+      this.kbSph.setFromVector3(this.kbOff);
+      this.kbSph.theta += x * 1.3 * dt;
+      this.kbSph.phi = Math.min(Math.PI - 0.01, Math.max(0.01, this.kbSph.phi - v * 1.1 * dt));
+      this.kbOff.setFromSpherical(this.kbSph).applyQuaternion(q.invert());
+      cam.position.copy(c.target).add(this.kbOff);
+    }
+    if (z) {
+      this.kbOff.copy(cam.position).sub(c.target);
+      const len = Math.min(c.maxDistance, Math.max(c.minDistance, this.kbOff.length() * Math.exp(-z * 1.4 * dt)));
+      cam.position.copy(c.target).add(this.kbOff.setLength(len));
+    }
+    cam.lookAt(c.target);
+    return true;
+  }
+
+  private flyUpdate(dt: number, now: number): boolean {
+    const h = this.held;
+    let act = false;
+    if (this.tween) return true;
+    if (this.lookTween) {
+      const lt = this.lookTween;
+      const u = Math.min(1, (now - lt.s) / 700);
+      const e = 1 - (1 - u) ** 3;
+      this.yaw = lt.y0 + (lt.y1 - lt.y0) * e;
+      this.pitch = lt.p0 + (lt.p1 - lt.p0) * e;
+      if (u >= 1) this.lookTween = null;
+      act = true;
+    }
+    const mx = (h.KeyD ? 1 : 0) - (h.KeyA ? 1 : 0) + this.joy[0];
+    const my = (h.KeyE ? 1 : 0) - (h.KeyQ ? 1 : 0);
+    const mz = (h.KeyW ? 1 : 0) - (h.KeyS ? 1 : 0) - this.joy[1];
+    const ty = (h.ArrowLeft ? 1 : 0) - (h.ArrowRight ? 1 : 0);
+    const tp = (h.ArrowUp ? 1 : 0) - (h.ArrowDown ? 1 : 0);
+    const input = mx || my || mz || ty || tp || this.drag.n;
+    if (ty || tp) {
+      this.yaw += ty * 1.1 * dt;
+      this.pitch += tp * 0.9 * dt;
+      act = true;
+    }
+    if (this.spin && !input && !this.lookTween) {
+      this.yaw -= 0.035 * dt;
+      act = true;
+    }
+    this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
+    const sp = this.flySpeed() * (h.shift ? 4 : 1);
+    this.fwd(this.vF);
+    this.vR.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).applyQuaternion(new Quaternion().setFromUnitVectors(Y, this.up));
+    this.vD.set(0, 0, 0).addScaledVector(this.vF, mz).addScaledVector(this.vR, mx).addScaledVector(this.up, my);
+    if (this.vD.lengthSq() > 1) this.vD.normalize();
+    this.vel.lerp(this.vD.multiplyScalar(sp), 1 - Math.exp(-dt * 5));
+    const cam = this.engine.camera;
+    if (this.vel.lengthSq() < sp * sp * 1e-6) this.vel.set(0, 0, 0);
+    else {
+      cam.position.addScaledVector(this.vel, dt);
+      act = true;
+    }
+    this.applyYawPitch();
+    this.controls.target.copy(cam.position).addScaledVector(this.vF, this.focusR());
+    if (act && now % 150 < 20) this.emit();
+    return act || !!input;
+  }
+
+  private glide(k: number) {
+    this.vel.addScaledVector(this.fwd(this.vF), this.flySpeed() * k);
+    this.tween = null;
+    this.engine.dirty();
+  }
+
+  private ray(x: number, y: number): Vector3 {
+    const cam = this.engine.camera;
+    return new Vector3((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1, 0.5).unproject(cam).sub(cam.position).normalize();
+  }
+
+  /** median distance of what is drawn within `rpx` pixels of the ray (0 if nothing) */
+  pickDepth(dir: Vector3, rpx: number): number {
+    const cam = this.engine.camera;
+    const tan = (rpx * 2 * Math.tan((cam.fov * D2R) / 2)) / innerHeight;
+    const ds: number[] = [];
+    for (const m of this.engine.modules) m.pick?.(cam.position, dir, tan * tan, ds);
+    if (ds.length < 3) return ds.length ? ds[0] : 0;
+    ds.sort((a, b) => a - b);
+    return ds[ds.length >> 1];
+  }
+
+  /** double click / tap: orbit -> that point becomes the centre and the camera moves in; fly -> turn to it */
+  focusAt(x: number, y: number) {
+    const r = this.ray(x, y);
+    const cam = this.engine.camera;
+    if (this.mode === 'fly') {
+      const rl = r.clone().applyQuaternion(new Quaternion().setFromUnitVectors(this.up, Y));
+      const y1 = Math.atan2(-rl.x, -rl.z);
+      let dy = y1 - this.yaw;
+      dy -= Math.round(dy / (2 * Math.PI)) * 2 * Math.PI;
+      this.lookTween = {
+        s: performance.now(),
+        y0: this.yaw,
+        p0: this.pitch,
+        y1: this.yaw + dy,
+        p1: Math.asin(Math.max(-1, Math.min(1, rl.y))),
+      };
+    } else {
+      const D = this.pickDepth(r, 9) || cam.position.distanceTo(this.controls.target);
+      const t1 = cam.position.clone().addScaledVector(r, D);
+      this.engine.follow = null;
+      this.flyTo(() => t1.clone(), Math.max(1e-13, D * 0.55), r.clone().negate());
+    }
+    this.engine.dirty();
+  }
+
+  private keydown = (e: KeyboardEvent) => {
+    if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (this.mode === 'fly' && SPEEDKEY[e.code]) {
+      e.preventDefault();
+      this.speedStep(SPEEDKEY[e.code]);
+      return;
+    }
+    if (MOVE.has(e.code)) {
+      this.held[e.code] = true;
+      this.held.shift = e.shiftKey;
+      this.tween = null;
+      this.lookTween = null;
+      e.preventDefault();
+      this.engine.dirty();
+      return;
+    }
+    if (e.key === 'Shift') this.held.shift = true;
+  };
+
+  private keyup = (e: KeyboardEvent) => {
+    delete this.held[e.code];
+    this.held.shift = e.shiftKey;
+  };
+
+  private blur = () => {
+    this.held = {};
+  };
+
+  private pinchD(): number {
+    const k = Object.keys(this.drag.p).map(Number);
+    const a = this.drag.p[k[0]];
+    const b = this.drag.p[k[1]];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  }
+
+  private pdown = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' && !this.touch) {
+      this.touch = true;
+      this.emit();
+    }
+    if (e.pointerType !== 'mouse') this.drag.t0 = { x: e.clientX, y: e.clientY, s: performance.now() };
+    if (this.mode !== 'fly') return;
+    try {
+      this.engine.canvas.setPointerCapture(e.pointerId);
+    } catch {}
+    this.drag.p[e.pointerId] = { x: e.clientX, y: e.clientY };
+    this.drag.n = Object.keys(this.drag.p).length;
+    if (this.drag.n === 2) this.drag.d0 = this.pinchD();
+    this.tween = null;
+    this.lookTween = null;
+    this.engine.dirty();
+  };
+
+  private pmove = (e: PointerEvent) => {
+    const q = this.drag.p[e.pointerId];
+    if (!q || this.mode !== 'fly') return;
+    if (this.drag.n === 1) {
+      const k = (this.engine.camera.fov * D2R) / innerHeight; // grab the sky: the point under the finger stays under it
+      this.yaw += (e.clientX - q.x) * k;
+      this.pitch += (e.clientY - q.y) * k;
+    }
+    q.x = e.clientX;
+    q.y = e.clientY;
+    if (this.drag.n === 2) {
+      const d = this.pinchD();
+      if (this.drag.d0 > 0 && d > 0) this.glide(Math.log(d / this.drag.d0) * 10);
+      this.drag.d0 = d;
+    }
+    this.engine.dirty();
+  };
+
+  private pup = (e: PointerEvent) => {
+    const dr = this.drag;
+    if (dr.t0 && e.pointerType !== 'mouse') {
+      const t = dr.t0;
+      const now = performance.now();
+      if (now - t.s < 300 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) {
+        if (dr.tap && now - dr.tap.s < 350 && Math.hypot(e.clientX - dr.tap.x, e.clientY - dr.tap.y) < 40) {
+          dr.tap = null;
+          dr.lastDbl = now;
+          this.focusAt(e.clientX, e.clientY);
+        } else dr.tap = { x: e.clientX, y: e.clientY, s: now };
+      }
+      dr.t0 = null;
+    }
+    if (dr.p[e.pointerId]) {
+      delete dr.p[e.pointerId];
+      dr.n = Object.keys(dr.p).length;
+      if (dr.n === 2) dr.d0 = this.pinchD();
+    }
+  };
+
+  private dbl = (e: MouseEvent) => {
+    if (performance.now() - (this.drag.lastDbl || 0) > 800) this.focusAt(e.clientX, e.clientY);
+  };
+
+  private wheel = (e: WheelEvent) => {
+    if (this.mode !== 'fly') {
+      this.tween = null;
+      return;
+    }
+    e.preventDefault();
+    const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    this.glide((-Math.max(-300, Math.min(300, dy)) / 100) * 1.6);
+  };
+}
