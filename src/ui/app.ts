@@ -308,7 +308,7 @@ export class App {
    */
   private watch(s: number) {
     const c = this.cur;
-    if (!c || !c.s0 || this.caption.get().tour || this.engine.nav.flying) return;
+    if (!c?.s0 || this.caption.get().tour || this.engine.nav.flying) return;
     if (Math.abs(Math.log10(s / c.s0)) < 1.3) return;
     this.cur = null;
     this.status.set({ view: '' });

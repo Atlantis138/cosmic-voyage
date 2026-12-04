@@ -94,7 +94,7 @@ export class Structures {
 
   constructor(
     readonly engine: Engine,
-    private sunAt: (v: Vector3) => (out: Vector3) => Vector3,
+    sunAt: (v: Vector3) => (out: Vector3) => Vector3,
     on: () => boolean,
   ) {
     // heliosphere: the nose faces the interstellar wind (from Galactic l 5, b 12), the tail trails behind

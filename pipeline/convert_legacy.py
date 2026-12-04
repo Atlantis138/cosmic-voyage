@@ -5,7 +5,8 @@ usage: python convert_legacy.py <my-pages checkout> <out root>
 The binary chunks are copied byte for byte (same 8-byte records); only the manifests are rewritten: every position,
 bounding box and distance goes from kpc (Gaia page) or Mpc (cosmic-web page) to parsecs, and the record encodings
 that were hard-coded in the old app.js files are written down explicitly.  The original build scripts that make these
-folders from the Gaia archive and the survey catalogues are kept in pipeline/datasets/<id>/legacy/.
+folders from the Gaia archive and the survey catalogues stay in the my-pages repository
+(gaia-dr4/galaxy3d/scripts/, cosmic-web/map3d/scripts/).
 """
 import json
 import shutil

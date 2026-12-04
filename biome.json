@@ -18,7 +18,8 @@
       "preset": "recommended",
       "style": {
         "noNonNullAssertion": "off",
-        "noParameterAssign": "off"
+        "noParameterAssign": "off",
+        "noDescendingSpecificity": "off"
       },
       "complexity": {
         "noForEach": "off"

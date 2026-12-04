@@ -32,32 +32,31 @@
 ```
 cosmic-voyage/
 ├── CLAUDE.md                给 AI 会话的项目约定
-├── docs/                    架构、路线、数据格式、添加数据集指南
+├── docs/                    维护手册、路线图、架构（本文）、数据格式
 ├── src/
 │   ├── engine/              渲染引擎：不依赖 React、Astro 或任何界面代码
-│   │   ├── core/            坐标系层级、相机、时间、尺度
-│   │   ├── render/          渲染器、分层渲染通道、HDR 后处理、着色器
+│   │   ├── core/            坐标系与锚点、单位、时间
+│   │   ├── render/          渲染器、HDR 后处理、点精灵与轨道线着色器
 │   │   ├── data/            数据格式读取、分块加载、点数预算
-│   │   ├── nav/             沙盘 / 漫游两种移动方式、跨尺度飞行动画
-│   │   └── labels/          标注调度
-│   ├── scales/              各尺度特有的逻辑与叠加物
-│   │   ├── solar/           星历、天体、轨道、示意比例模式
-│   │   ├── neighbourhood/   星座连线等
-│   │   ├── galaxy/          旋臂示意、星云示意、参考圈
-│   │   └── cosmic/          纤维、空洞、超星系团轮廓、CMB
-│   ├── ui/                  React 组件：图层面板、时间轴、导览播放器、信息卡
-│   ├── content/             所有文案与登记信息（与代码分离，预留英文）
-│   │   ├── articles/        科普文章（MDX）
+│   │   ├── nav/             环绕 / 漫游两种移动方式、跨尺度飞行动画
+│   │   └── labels/          标注调度与点击
+│   ├── scales/              各尺度的场景模块与叠加物
+│   │   ├── solar/           星历、天体、轨道、小天体、示意比例
+│   │   ├── neighbourhood/   近邻恒星、星座连线、日球层、本地泡等示意结构
+│   │   ├── galaxy/          Gaia 分层数据、旋臂与星云示意、参考圈
+│   │   └── cosmic/          星系巡天、纤维、空洞、超星系团、CMB
+│   ├── ui/                  React 界面：面板、顶栏与比例尺（Hud）、设置
+│   ├── content/             所有文字与登记信息（与代码分离，预留英文）
+│   │   ├── articles/        “我们怎么知道”文章（MDX）
 │   │   ├── datasets/        数据集登记（每个数据集一个 .md，见第 6 节）
-│   │   ├── tours/           导览脚本（YAML）
-│   │   └── strings/         界面文字（zh.json，以后加 en.json）
+│   │   ├── scenes/          五章场景与导览（TypeScript，D20）
+│   │   └── strings/zh/      界面文字
 │   └── pages/               Astro 页面路由
-├── public/                  图标、纹理等小型静态资源
-├── pipeline/                Python 数据管线（uv 项目）
-│   ├── cvlib/               公共库：坐标变换、格式写入、清单、校验、发布
-│   ├── datasets/<id>/       每个数据集的下载与构建脚本，附 README 说明复现步骤
-│   └── tests/
-└── tests/e2e/               Playwright 测试
+├── public/                  图标、行星贴图等小型静态资源（数据不在这里，见第 8 节）
+├── pipeline/                Python 数据管线（numpy、pandas），说明见 pipeline/README.md
+│   ├── cvlib/               公共库：坐标变换、量化、写入、清单、按哈希发布
+│   └── datasets/<id>/       每个数据集的下载与构建脚本
+└── tests/                   unit/（Vitest）与 e2e/（Playwright）
 ```
 
 `src/engine/` 不得引用 `src/ui/`、React 或 Astro，由 Biome 的导入限制规则检查。这样引擎可以单独测试，将来也能嵌进文章页做小窗口。
@@ -183,7 +182,7 @@ layers:
 （正文：数据来源、处理方法、局限性。直接生成该数据集的说明页。）
 ```
 
-这一份文件同时驱动三件事：漫游界面的图层面板、站点的数据集说明页、致谢与许可页。添加数据集的完整流程（管线脚本 → 校验 → 发布 → 登记 → 预览 → 提交）在 M5 写成 `docs/ADDING-A-DATASET.md`。
+这一份文件同时驱动三件事：漫游界面的图层面板、站点的数据集说明页、致谢与许可页。添加或更新数据集的流程（管线脚本 → 发布到 `data` 分支 → 登记版本号 → 预览 → 合并）见 [MAINTENANCE.md](MAINTENANCE.md) 第 4 节。
 
 ## 7. 内容重叠的取舍
 

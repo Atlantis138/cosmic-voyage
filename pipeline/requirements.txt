@@ -1,0 +1,4 @@
+# Python 3.11+; the build scripts need only these (tap.py also uses requests)
+numpy
+pandas
+requests

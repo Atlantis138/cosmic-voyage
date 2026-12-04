@@ -1,0 +1,19 @@
+# 数据管线
+
+把外部星表变成站点使用的数据文件（格式见 [docs/DATA-FORMAT.md](../docs/DATA-FORMAT.md)）。原始下载与构建产物都不进本仓库；发布的数据在 `data` 分支上，更新流程见 [docs/MAINTENANCE.md](../docs/MAINTENANCE.md) 第 4 节。
+
+```sh
+python -m venv .venv && . .venv/bin/activate
+pip install -r pipeline/requirements.txt
+```
+
+以下命令都在 `pipeline/` 目录下运行。每个数据集分“下载”和“构建”两步：下载结果留在本地的工作目录，构建可以离线反复重跑。构建脚本把结果写到 `<输出目录>/<数据集 id>/<日期>-<内容哈希>/`，并打印这个版本号；把它填进 `src/content/datasets/<id>.md` 的 `data.version`。
+
+| 数据集 | 下载 | 构建 |
+|---|---|---|
+| `small-bodies` 小行星与外海王星天体（JPL 小天体数据库） | `sh datasets/small-bodies/fetch.sh <工作目录>` | `python datasets/small-bodies/build.py <工作目录> <输出目录>` |
+| `open-clusters` 疏散星团（Hunt & Reffert 2023，VizieR） | `sh datasets/open-clusters/fetch.sh <hr23.tsv>` | `python datasets/open-clusters/build.py <hr23.tsv> <输出目录>` |
+| `solar-neighbourhood` 100 pc 内恒星（Gaia DR4） | `python datasets/solar-neighbourhood/tap.py datasets/solar-neighbourhood/query.sql <gaia100.csv>`（Gaia 档案库异步查询，可能排队） | `python datasets/solar-neighbourhood/build.py <gaia100.csv> <输出目录> [<hip.csv> <constellations.json> <real_stars.json>]`（可选文件用于星座连线与亮星名称，见脚本开头说明） |
+| `gaia-dr4-galaxy` 三维银河、`cosmic-web` 宇宙网 | 来自此前的两个页面，原始构建脚本在 my-pages 仓库（`gaia-dr4/galaxy3d/scripts/`、`cosmic-web/map3d/scripts/`） | `python convert_legacy.py <my-pages 检出目录> <输出目录>`：数据块原样复制，只重写清单 |
+
+`cvlib/` 是公共函数：坐标换算到全站统一的银心坐标系（秒差距）、位置量化、写记录与清单、按内容哈希发布版本。
