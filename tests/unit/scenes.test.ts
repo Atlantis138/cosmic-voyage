@@ -65,3 +65,15 @@ describe('tours', () => {
     for (const r of RAIL) expect(SCENE_BY_ID[r.scene], r.scene).toBeTruthy();
   });
 });
+
+describe('scene switches', () => {
+  it('small-body groups a scene opens exist, and only solar scenes open them', () => {
+    for (const sc of SCENES.filter((s) => s.solar)) {
+      expect(sc.chapter, sc.id).toBe('solar');
+      for (const g of sc.solar?.groups ?? []) expect(g >= 0 && g < 6, `${sc.id} group ${g}`).toBe(true);
+    }
+  });
+  it('near-star emphasis is only asked for in the solar neighbourhood', () => {
+    for (const sc of SCENES.filter((s) => s.near)) expect(sc.chapter, sc.id).toBe('local');
+  });
+});

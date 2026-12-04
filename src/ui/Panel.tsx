@@ -1,19 +1,30 @@
-// The side panel (a bottom sheet on narrow screens): tours, views, brightness, the layers of every scale and the
-// display settings. With 说明 on, every entry shows its explanation; off, only the essentials.
+// The side panel (a bottom sheet on narrow screens), in three tabs: 场景 (tours and scenes), 图层 (brightness and the
+// layers of every scale, the current scale unfolded) and 设置 (quality, field of view, labels and the rest). With 说明
+// on, every layer shows its explanation; off, only the essentials.
 import { type ReactNode, useEffect, useState } from 'react';
 import { CHAPTERS, SCENES, TOURS } from '../content/scenes';
 import { LAYER_TEXT as CL, OVERLAY_TEXT } from '../content/strings/zh/cosmic';
 import { LAYER_TEXT as GL, METHOD } from '../content/strings/zh/galaxy';
 import { SITE } from '../content/strings/zh/site';
 import { SMALL_GROUPS } from '../content/strings/zh/solar';
-import { HR_AXES, HR_NAMES, MODE_HINT, MODE_NAMES, MODE_TITLES, UI } from '../content/strings/zh/ui';
+import {
+  DENSITY_NAMES,
+  HR_AXES,
+  HR_NAMES,
+  MODE_HINT,
+  MODE_NAMES,
+  MODE_TITLES,
+  QUALITY_NAMES,
+  UI,
+} from '../content/strings/zh/ui';
 import { BRIGHT_MODES } from '../scales/brightness';
 import { fmtDist } from '../scales/common';
 import { COSMIC_LAYERS, slabThickness } from '../scales/cosmic/cosmic';
 import { GALAXY_LAYER_IDS } from '../scales/galaxy/galaxy';
 import { GROUP_COLORS } from '../scales/solar/smallBodies';
 import type { App } from './app';
-import { useFrame, useNav, useStore } from './Hud';
+import { scaleOf, useFrame, useNav, useStore } from './Hud';
+import { autoQuality, type Density, type Quality } from './settings';
 
 type Kind = 'measured' | 'derived' | 'illustrative';
 function Tag({ k }: { k: Kind }) {
@@ -86,14 +97,63 @@ function Range({
   );
 }
 
-function Sec({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Sec({
+  title,
+  hint,
+  children,
+  open,
+}: {
+  title: string;
+  hint?: string;
+  children: ReactNode;
+  /** foldable: unfolded when true (follows changes of the value, e.g. the current scale) */
+  open?: boolean;
+}) {
+  const head = (
+    <h3>
+      {title}
+      {hint && <span className="hint">{hint}</span>}
+    </h3>
+  );
+  if (open === undefined)
+    return (
+      <div className="sec">
+        {head}
+        {children}
+      </div>
+    );
   return (
-    <div className="sec">
-      <h3>
-        {title}
-        {hint && <span className="hint">{hint}</span>}
-      </h3>
+    <details className="sec fold" open={open}>
+      <summary>{head}</summary>
       {children}
+    </details>
+  );
+}
+
+/** a row of choices, one of them on */
+function Seg<T extends string>({
+  label,
+  title,
+  value,
+  opts,
+  set,
+}: {
+  label: string;
+  title?: string;
+  value: T;
+  opts: [T, string][];
+  set: (v: T) => void;
+}) {
+  return (
+    <div className="ctl" title={title}>
+      <span>{label}</span>
+      <div className="seg">
+        {opts.map(([v, n]) => (
+          <button type="button" key={v} className={value === v ? 'on' : ''} aria-pressed={value === v} onClick={() => set(v)}>
+            {n}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -126,45 +186,87 @@ const HR_AT: Record<string, [number, number]> = {
   cep: [0.78, -4.35],
 };
 
-// rough budgets: [stars, galaxies]
-const BUDGETS: [string, number, number][] = [
-  ['少（40 万 + 70 万）', 400_000, 700_000],
-  ['较少（80 万 + 100 万）', 800_000, 1_000_000],
-  ['标准（160 万 + 350 万）', 1_600_000, 3_500_000],
-  ['多（320 万 + 600 万）', 3_200_000, 6_000_000],
+export type Tab = 'scenes' | 'layers' | 'settings';
+export const TABS: [Tab, string][] = [
+  ['scenes', UI.tabScenes],
+  ['layers', UI.tabLayers],
+  ['settings', UI.tabSettings],
 ];
 
-export default function Panel({ app, onClose, home }: { app: App; onClose: () => void; home: string }) {
+export default function Panel({
+  app,
+  tab,
+  setTab,
+  onClose,
+  home,
+}: {
+  app: App;
+  tab: Tab;
+  setTab: (t: Tab) => void;
+  onClose: () => void;
+  home: string;
+}) {
   const [verbose, setVerbose] = useState(() => localStorage.getItem('cv-verbose') === '1');
   useEffect(() => localStorage.setItem('cv-verbose', verbose ? '1' : '0'), [verbose]);
   return (
     <aside className={`panel${verbose ? ' verbose' : ''}`}>
       <div className="ptop">
-        <span>{UI.panel}</span>
+        <div className="tabs" role="tablist">
+          {TABS.map(([t, n]) => (
+            <button
+              type="button"
+              role="tab"
+              key={t}
+              aria-selected={tab === t}
+              className={tab === t ? 'on' : ''}
+              onClick={() => setTab(t)}
+            >
+              {n}
+            </button>
+          ))}
+        </div>
         <span className="pbtns">
-          <button type="button" aria-pressed={verbose} title={UI.verboseTitle} onClick={() => setVerbose(!verbose)}>
-            {UI.verbose}
-          </button>
+          {tab === 'layers' && (
+            <button type="button" aria-pressed={verbose} title={UI.verboseTitle} onClick={() => setVerbose(!verbose)}>
+              {UI.verbose}
+            </button>
+          )}
           <button type="button" aria-label={UI.close} title={UI.close} onClick={onClose}>
             ✕
           </button>
         </span>
       </div>
-      <ToursSec app={app} />
-      <ViewsSec app={app} />
-      <BrightSec app={app} />
-      <SolarSec app={app} />
-      <GalaxySec app={app} />
-      <CosmicSec app={app} />
-      <DisplaySec app={app} />
+      {tab === 'scenes' && (
+        <>
+          <ToursSec app={app} />
+          <ViewsSec app={app} />
+        </>
+      )}
+      {tab === 'layers' && <LayersTab app={app} />}
+      {tab === 'settings' && <SettingsTab app={app} />}
       <div className="sec foot">
         <a className="linkish" href={`${home}datasets/`}>
           {UI.about}
         </a>
-        <p className="hint">{UI.keys}</p>
-        <p className="hint">{UI.scaleNote}</p>
+        {tab === 'settings' && <p className="hint">{UI.keys}</p>}
+        {tab === 'scenes' && <p className="hint">{UI.scaleNote}</p>}
       </div>
     </aside>
+  );
+}
+
+/** brightness on top, then the layers of each scale; the scale on screen unfolded */
+function LayersTab({ app }: { app: App }) {
+  useFrame(app, 1000);
+  const cur = scaleOf(app.engine.ctx.s);
+  return (
+    <>
+      <BrightSec app={app} />
+      <SolarSec app={app} open={cur === 'solar'} />
+      <NbSec app={app} open={cur === 'neighbourhood'} />
+      <GalaxySec app={app} open={cur === 'galaxy'} />
+      <CosmicSec app={app} open={cur === 'cosmic'} />
+    </>
   );
 }
 
@@ -245,137 +347,125 @@ function BrightSec({ app }: { app: App }) {
         ))}
       </div>
       <p className="hint">{MODE_HINT[b.mode]}</p>
-      <h4>{UI.secStars}</h4>
-      <Range
-        label={UI.exposure}
-        min={-4}
-        max={4}
-        step={0.1}
-        value={g.exposure}
-        set={(v) => app.galaxy.store.set({ exposure: v })}
-        out={ex(g.exposure)}
-      />
-      <Range
-        label={UI.sig}
-        title={UI.sigTitle}
-        min={0}
-        max={1}
-        step={0.05}
-        value={g.sig}
-        set={(v) => app.galaxy.store.set({ sig: v })}
-        out={`×${Math.round(1000 ** g.sig)}`}
-      />
-      <Range
-        label={UI.sharp}
-        title={UI.sharpTitle}
-        min={0}
-        max={1}
-        step={0.05}
-        value={g.sharp}
-        set={(v) => app.galaxy.store.set({ sharp: v })}
-        out={UI.sharpVal(g.sharp)}
-      />
-      <Check on={g.method} set={(v) => app.galaxy.store.set({ method: v })} title={UI.methodTitle}>
-        {UI.method}
-      </Check>
-      {g.method && (
-        <div className="mleg">
-          {Object.values(METHOD).map((m) => (
-            <span key={m.name}>
-              <i style={{ background: m.color }} />
-              {m.name}
-            </span>
-          ))}
-        </div>
-      )}
-      <h4>{UI.secGalaxies}</h4>
-      <Range
-        label={UI.exposure}
-        min={-4}
-        max={4}
-        step={0.1}
-        value={c.exposure}
-        set={(v) => app.cosmic.store.set({ exposure: v })}
-        out={ex(c.exposure)}
-      />
-      <Range
-        label={UI.lw}
-        title={UI.lwTitle}
-        min={0}
-        max={1}
-        step={0.05}
-        value={c.lw}
-        disabled={b.mode !== 'lum' && b.mode !== 'auto'}
-        set={(v) => app.cosmic.store.set({ lw: v })}
-        out={`${Math.round(c.lw * 100)}%`}
-      />
-      <Range
-        label={UI.comp}
-        title={dens ? UI.compDens : UI.compTitle}
-        min={0}
-        max={1}
-        step={0.05}
-        value={c.comp}
-        disabled={dens}
-        set={(v) => app.cosmic.store.set({ comp: v })}
-        out={`${Math.round(c.comp * 100)}%`}
-      />
-      <Range
-        label={UI.sharp}
-        title={UI.sharpTitle}
-        min={0}
-        max={1}
-        step={0.05}
-        value={c.sharp}
-        set={(v) => app.cosmic.store.set({ sharp: v })}
-        out={UI.sharpVal(c.sharp)}
-      />
-      <Check on={c.survey} set={(v) => app.cosmic.store.set({ survey: v })} title={UI.surveyTitle}>
-        {UI.survey}
-      </Check>
+      <details className="fine">
+        <summary>{UI.fineBright}</summary>
+        <h4>{UI.secStars}</h4>
+        <Range
+          label={UI.exposure}
+          min={-4}
+          max={4}
+          step={0.1}
+          value={g.exposure}
+          set={(v) => app.galaxy.store.set({ exposure: v })}
+          out={ex(g.exposure)}
+        />
+        <Range
+          label={UI.sig}
+          title={UI.sigTitle}
+          min={0}
+          max={1}
+          step={0.05}
+          value={g.sig}
+          set={(v) => app.galaxy.store.set({ sig: v })}
+          out={`×${Math.round(1000 ** g.sig)}`}
+        />
+        <Check on={g.method} set={(v) => app.galaxy.store.set({ method: v })} title={UI.methodTitle}>
+          {UI.method}
+        </Check>
+        {g.method && (
+          <div className="mleg">
+            {Object.values(METHOD).map((m) => (
+              <span key={m.name}>
+                <i style={{ background: m.color }} />
+                {m.name}
+              </span>
+            ))}
+          </div>
+        )}
+        <h4>{UI.secGalaxies}</h4>
+        <Range
+          label={UI.exposure}
+          min={-4}
+          max={4}
+          step={0.1}
+          value={c.exposure}
+          set={(v) => app.cosmic.store.set({ exposure: v })}
+          out={ex(c.exposure)}
+        />
+        <Range
+          label={UI.lw}
+          title={UI.lwTitle}
+          min={0}
+          max={1}
+          step={0.05}
+          value={c.lw}
+          disabled={b.mode !== 'lum' && b.mode !== 'auto'}
+          set={(v) => app.cosmic.store.set({ lw: v })}
+          out={`${Math.round(c.lw * 100)}%`}
+        />
+        <Range
+          label={UI.comp}
+          title={dens ? UI.compDens : UI.compTitle}
+          min={0}
+          max={1}
+          step={0.05}
+          value={c.comp}
+          disabled={dens}
+          set={(v) => app.cosmic.store.set({ comp: v })}
+          out={`${Math.round(c.comp * 100)}%`}
+        />
+        <Check on={c.survey} set={(v) => app.cosmic.store.set({ survey: v })} title={UI.surveyTitle}>
+          {UI.survey}
+        </Check>
+      </details>
     </Sec>
   );
 }
 
-function SolarSec({ app }: { app: App }) {
+function SolarSec({ app, open }: { app: App; open: boolean }) {
   const so = useStore(app.solar.store);
+  return (
+    <Sec title={UI.secSolar} open={open}>
+      <Check on={so.orbits} set={(v) => app.solar.store.set({ orbits: v })}>
+        <Tag k="measured" /> {UI.orbits}
+      </Check>
+      <Check on={so.small} set={(v) => app.solar.store.set({ small: v })}>
+        <Tag k="measured" /> {UI.small}
+      </Check>
+      {so.small && (
+        <div className="sub">
+          {SMALL_GROUPS.map((n, i) => (
+            <Check
+              key={n}
+              on={so.smallGroups[i]}
+              set={(v) => app.solar.store.set({ smallGroups: so.smallGroups.map((x, j) => (j === i ? v : x)) })}
+            >
+              <i className="sw" style={{ background: GROUP_COLORS[i], color: GROUP_COLORS[i] }} />
+              {n}
+            </Check>
+          ))}
+          {!so.smallGroups[2] && (
+            <p className="hint">
+              <Tag k="illustrative" /> {UI.beltSketch}
+            </p>
+          )}
+        </div>
+      )}
+    </Sec>
+  );
+}
+
+function NbSec({ app, open }: { app: App; open: boolean }) {
   const nb = useStore(app.neighbourhood.store);
   return (
-    <>
-      <Sec title={UI.secSolar}>
-        <Check on={so.orbits} set={(v) => app.solar.store.set({ orbits: v })}>
-          <Tag k="measured" /> {UI.orbits}
-        </Check>
-        <Check on={so.small} set={(v) => app.solar.store.set({ small: v })}>
-          <Tag k="measured" /> {UI.small}
-        </Check>
-        {so.small && (
-          <div className="sub">
-            {SMALL_GROUPS.map((n, i) => (
-              <Check
-                key={n}
-                on={so.smallGroups[i]}
-                set={(v) => app.solar.store.set({ smallGroups: so.smallGroups.map((x, j) => (j === i ? v : x)) })}
-              >
-                <i className="sw" style={{ background: GROUP_COLORS[i], color: GROUP_COLORS[i] }} />
-                {n}
-              </Check>
-            ))}
-          </div>
-        )}
-      </Sec>
-      <Sec title={UI.secNb}>
-        <Check on={nb.lines} set={(v) => app.neighbourhood.store.set({ lines: v })}>
-          <Tag k="illustrative" /> {UI.consLines}
-        </Check>
-        <Check on={nb.names} set={(v) => app.neighbourhood.store.set({ names: v })}>
-          {UI.starNames}
-        </Check>
-        <Check on={nb.illus} set={(v) => app.neighbourhood.store.set({ illus: v })} title={UI.illusTitle}>
-          <Tag k="illustrative" /> {UI.illus}
-        </Check>
-      </Sec>
-    </>
+    <Sec title={UI.secNb} open={open}>
+      <Check on={nb.lines} set={(v) => app.neighbourhood.store.set({ lines: v })}>
+        <Tag k="illustrative" /> {UI.consLines}
+      </Check>
+      <Check on={nb.illus} set={(v) => app.neighbourhood.store.set({ illus: v })} title={UI.illusTitle}>
+        <Tag k="illustrative" /> {UI.illus}
+      </Check>
+    </Sec>
   );
 }
 
@@ -428,12 +518,12 @@ function Hrd({ app }: { app: App }) {
   );
 }
 
-function GalaxySec({ app }: { app: App }) {
+function GalaxySec({ app, open }: { app: App; open: boolean }) {
   useFrame(app, 1000);
   const g = useStore(app.galaxy.store);
   const counts = Object.fromEntries(app.galaxy.ready ? app.galaxy.counts().map((c) => [c.id, c]) : []);
   return (
-    <Sec title={UI.secGalaxy} hint={UI.galaxyHint}>
+    <Sec title={UI.secGalaxy} hint={UI.galaxyHint} open={open}>
       <Hrd app={app} />
       <ul className="layers">
         {GALAXY_LAYER_IDS.filter((id) => GL[id]).map((id) => {
@@ -487,55 +577,10 @@ const STRUCT: [keyof typeof OVERLAY_TEXT & ('fil' | 'void' | 'iso' | 'zoa' | 'cm
   ['cmb', 'measured'],
 ];
 
-function CosmicSec({ app }: { app: App }) {
+function CosmicSec({ app, open }: { app: App; open: boolean }) {
   useFrame(app, 1000);
   const c = useStore(app.cosmic.store);
   const layers = app.cosmic.ds.layers;
-  return (
-    <>
-      <Sec title={UI.secCosmic} hint={UI.cosmicHint}>
-        <ul className="layers">
-          {COSMIC_LAYERS.filter((l) => !l.hidden && CL[l.id]).map((l) => {
-            const L = layers.get(l.id);
-            return (
-              <li key={l.id}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={c.layers[l.id] !== false}
-                    onChange={(e) => app.cosmic.store.set({ layers: { ...c.layers, [l.id]: e.target.checked } })}
-                  />
-                  <span className="nm">
-                    <i className="sw" style={{ background: l.sc, color: l.sc }} />
-                    {CL[l.id].name}
-                  </span>
-                  <span className="ct">{L?.count ? count(L.live ? L.drawn : 0, L.count) : ''}</span>
-                  <span className="mt">
-                    {CL[l.id].src} · {CL[l.id].dist}
-                  </span>
-                  <span className="ds">{CL[l.id].desc}</span>
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-      </Sec>
-      <Sec title={UI.secStructure} hint={UI.structureHint}>
-        {STRUCT.map(([k, kind]) => (
-          <Check key={k} on={c[k]} set={(v) => app.cosmic.store.set({ [k]: v })}>
-            <Tag k={kind} /> {OVERLAY_TEXT[k]}
-          </Check>
-        ))}
-      </Sec>
-    </>
-  );
-}
-
-function DisplaySec({ app }: { app: App }) {
-  const c = useStore(app.cosmic.store);
-  const g = useStore(app.galaxy.store);
-  const nav = useNav(app);
-  const [labels, setLabels] = useState(app.engine.labels.enabled);
   const slab = (k: 'eq' | 'view') => {
     if (c.slab && c.slabKind === k) app.cosmic.store.set({ slab: false });
     else {
@@ -543,14 +588,44 @@ function DisplaySec({ app }: { app: App }) {
       app.cosmic.store.set({ slab: true });
     }
   };
-  const bi = Math.max(
-    0,
-    BUDGETS.findIndex((b) => b[1] === g.budget),
-  );
   return (
-    <Sec title={UI.secDisplay}>
-      <Check on={c.sys} set={(v) => app.setSys(v)} title={UI.sysTitle}>
-        {UI.sys}
+    <Sec title={UI.secCosmic} hint={UI.cosmicHint} open={open}>
+      <ul className="layers">
+        {COSMIC_LAYERS.filter((l) => !l.hidden && CL[l.id]).map((l) => {
+          const L = layers.get(l.id);
+          return (
+            <li key={l.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={c.layers[l.id] !== false}
+                  onChange={(e) => app.cosmic.store.set({ layers: { ...c.layers, [l.id]: e.target.checked } })}
+                />
+                <span className="nm">
+                  <i className="sw" style={{ background: l.sc, color: l.sc }} />
+                  {CL[l.id].name}
+                </span>
+                <span className="ct">{L?.count ? count(L.live ? L.drawn : 0, L.count) : ''}</span>
+                <span className="mt">
+                  {CL[l.id].src} · {CL[l.id].dist}
+                </span>
+                <span className="ds">{CL[l.id].desc}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      <h4>
+        {UI.secStructure}
+        <span className="hint">{UI.structureHint}</span>
+      </h4>
+      {STRUCT.map(([k, kind]) => (
+        <Check key={k} on={c[k]} set={(v) => app.cosmic.store.set({ [k]: v })}>
+          <Tag k={kind} /> {OVERLAY_TEXT[k]}
+        </Check>
+      ))}
+      <Check on={c.rings} set={(v) => app.cosmic.store.set({ rings: v })}>
+        <Tag k="illustrative" /> {UI.cosmicRings}
       </Check>
       <div className="ctl" title={UI.slabTitle}>
         <span>{UI.slab}</span>
@@ -590,39 +665,107 @@ function DisplaySec({ app }: { app: App }) {
       <Check on={c.sg} set={(v) => app.cosmic.setFrame(v)} title={UI.sgTitle}>
         {UI.sg}
       </Check>
-      <Check on={c.rings} set={(v) => app.cosmic.store.set({ rings: v })}>
-        <Tag k="illustrative" /> {UI.cosmicRings}
-      </Check>
-      <Check
-        on={labels}
-        set={(v) => {
-          app.engine.labels.enabled = v;
-          setLabels(v);
-          app.engine.dirty();
-        }}
-      >
-        {UI.labels}
-      </Check>
-      <Check on={nav.spin} set={(v) => nav.setSpin(v)}>
-        {UI.spin}
-      </Check>
-      <label className="row sel" title={UI.budgetTitle}>
-        <span>{UI.budget}</span>
-        <select
-          value={bi}
-          onChange={(e) => {
-            const b = BUDGETS[+e.target.value];
-            app.galaxy.store.set({ budget: b[1] });
-            app.cosmic.store.set({ budget: b[2] });
+    </Sec>
+  );
+}
+
+function SettingsTab({ app }: { app: App }) {
+  const set = useStore(app.settings);
+  const c = useStore(app.cosmic.store);
+  const g = useStore(app.galaxy.store);
+  const so = useStore(app.solar.store);
+  const nb = useStore(app.neighbourhood.store);
+  const nav = useNav(app);
+  const [labels, setLabels] = useState(app.engine.labels.enabled);
+  const auto = autoQuality();
+  return (
+    <>
+      <Sec title={UI.secView}>
+        <Seg<Quality | 'auto'>
+          label={UI.quality}
+          title={UI.qualityTitle}
+          value={set.quality ?? 'auto'}
+          opts={[
+            ['auto', UI.qualityAuto(QUALITY_NAMES[auto])],
+            ['low', QUALITY_NAMES.low],
+            ['mid', QUALITY_NAMES.mid],
+            ['high', QUALITY_NAMES.high],
+          ]}
+          set={(v) => app.settings.set({ quality: v === 'auto' ? null : v })}
+        />
+        <Range
+          label={UI.fov}
+          title={UI.fovTitle}
+          min={40}
+          max={90}
+          step={1}
+          value={set.fov}
+          set={(v) => app.settings.set({ fov: v })}
+          out={`${set.fov}°`}
+        />
+        <Range
+          label={UI.sharpStars}
+          title={UI.sharpTitle}
+          min={0}
+          max={1}
+          step={0.05}
+          value={g.sharp}
+          set={(v) => app.galaxy.store.set({ sharp: v })}
+          out={UI.sharpVal(g.sharp)}
+        />
+        <Range
+          label={UI.sharpGalaxies}
+          title={UI.sharpTitle}
+          min={0}
+          max={1}
+          step={0.05}
+          value={c.sharp}
+          set={(v) => app.cosmic.store.set({ sharp: v })}
+          out={UI.sharpVal(c.sharp)}
+        />
+        <Check on={c.sys} set={(v) => app.setSys(v)} title={UI.sysTitle}>
+          {UI.sys}
+        </Check>
+      </Sec>
+      <Sec title={UI.secLabels}>
+        <Check
+          on={labels}
+          set={(v) => {
+            app.engine.labels.enabled = v;
+            setLabels(v);
+            app.engine.dirty();
           }}
         >
-          {BUDGETS.map((b, i) => (
-            <option key={b[0]} value={i}>
-              {b[0]}
-            </option>
-          ))}
-        </select>
-      </label>
-    </Sec>
+          {UI.labels}
+        </Check>
+        <Seg<Density>
+          label={UI.labelCount}
+          value={set.labels}
+          opts={(['few', 'mid', 'many'] as const).map((k) => [k, DENSITY_NAMES[k]])}
+          set={(v) => app.settings.set({ labels: v })}
+        />
+        <Check on={nb.names} set={(v) => app.neighbourhood.store.set({ names: v })}>
+          {UI.starNames}
+        </Check>
+      </Sec>
+      <Sec title={UI.secSolarSet}>
+        <Check on={so.schematic} set={(v) => app.solar.store.set({ schematic: v })} title={UI.schematicTitle}>
+          <Tag k="illustrative" /> {UI.schematic}
+        </Check>
+        <Check on={set.timebar} set={(v) => app.settings.set({ timebar: v })} title={UI.timebarTitle}>
+          {UI.timebar}
+        </Check>
+      </Sec>
+      <Sec title={UI.secStarsSet}>
+        <Check on={set.near} set={(v) => app.setNear(v)} title={UI.nearTitle}>
+          {UI.near}
+        </Check>
+      </Sec>
+      <Sec title={UI.secMove}>
+        <Check on={nav.spin} set={(v) => nav.setSpin(v)}>
+          {UI.spin}
+        </Check>
+      </Sec>
+    </>
   );
 }

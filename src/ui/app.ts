@@ -15,6 +15,7 @@ import { GALAXY_LAYER_IDS, GALAXY_LAYERS_ON, GalaxyModule } from '../scales/gala
 import { NeighbourhoodModule } from '../scales/neighbourhood/neighbourhood';
 import { SolarModule } from '../scales/solar/solar';
 import { NB_IDS, neighbourhoodViewSpecs, SOLAR_IDS, solarViewSpecs } from '../scales/solar/views';
+import { autoQuality, makeSettings, QUALITY, type Quality } from './settings';
 
 export interface ViewerConfig {
   base: string;
@@ -61,6 +62,8 @@ export class App {
   /** the brightness mode shared by stars and galaxies */
   readonly bright: Store<BrightnessState> = makeBrightness();
   readonly views: AppView[] = [];
+  /** reader settings (quality, field of view, labels, time bar) */
+  readonly settings = makeSettings();
   readonly caption = new Store<Caption>({ kicker: '', title: '', text: '' });
   /** view: the scene shown (empty once the reader has moved on) */
   readonly status = new Store<{ loading: boolean; error: string; view: string }>({ loading: true, error: '', view: '' });
@@ -89,6 +92,28 @@ export class App {
     e.add(this.neighbourhood);
     e.add(this.galaxy);
     e.add(this.cosmic);
+    this.galaxy.store.set({ near: this.settings.get().near });
+    // the reader settings: quality (point budgets, resolution, asteroids), label density, field of view
+    let q: Quality | '' = '';
+    const dens = () => {
+      const st = this.settings.get();
+      const nq = st.quality ?? autoQuality();
+      if (nq !== q) {
+        q = nq;
+        const Q = QUALITY[nq];
+        this.galaxy.store.set({ budget: Q.stars });
+        this.cosmic.store.set({ budget: Q.galaxies });
+        e.setDprCap(Q.dpr);
+        this.solar.small.setFraction(Q.small);
+      }
+      e.labels.setDensity(({ few: 0, mid: 1, many: 2 } as const)[st.labels]);
+      e.nav.fovDeg = st.fov;
+    };
+    dens();
+    this.settings.subscribe(() => {
+      dens();
+      e.dirty();
+    });
     // place the planets for the current time now, so the first view can be framed on them
     this.solar.advance(e.clock);
     // the solar system and the neighbourhood need no catalogue to be shown: their views exist from the start
@@ -221,13 +246,20 @@ export class App {
       if (!v) return false;
       v.look?.();
       const g = sc.galaxy ?? {};
-      this.galaxy.store.set({ focus: sc.focus ?? [], model: false, neb: true, ...g });
+      this.galaxy.store.set({ focus: sc.focus ?? [], model: false, neb: true, near: sc.near ?? this.settings.get().near, ...g });
       const only = sc.layers ?? (sc.extra && [...(v.scale === 'cosmic' ? this.cosmicOn() : GALAXY_LAYERS_ON), ...sc.extra]);
       if (only) {
         if (v.scale === 'cosmic') this.cosmic.store.set({ layers: this.cosmicLayers(only) });
         else this.galaxy.store.set({ layers: this.galaxyLayers(only) });
       }
       if (sc.illus) this.neighbourhood.store.set({ illus: true });
+      // small-body groups a scene is about: on for it, the reader's own choice back afterwards
+      const sg = sc.solar?.groups;
+      if (sg) {
+        const base = this.groups0 ?? this.solar.store.get().smallGroups;
+        this.groups0 = base;
+        this.solar.store.set({ small: true, smallGroups: base.map((x, i) => x || sg.includes(i)) });
+      } else this.restoreGroups();
       this.applyMode(sc.mode ?? this.userMode);
       this.cur = { scene: sc, s0: 0 };
       this.status.set({ view: sc.id });
@@ -242,6 +274,19 @@ export class App {
     if (!go()) this.loading?.then(() => this.pending === sc.id && go());
   }
   private pending = '';
+  /** the reader's small-body groups before a scene switched some on (restored once away from it) */
+  private groups0: boolean[] | null = null;
+  private restoreGroups() {
+    if (!this.groups0) return;
+    this.solar.store.set({ smallGroups: this.groups0 });
+    this.groups0 = null;
+  }
+
+  /** the reader's 突出近邻恒星 setting (a scene may switch it on for itself) */
+  setNear(on: boolean) {
+    this.settings.set({ near: on });
+    this.galaxy.store.set({ near: on });
+  }
 
   /** one line on what the picture shows, from the scene's settings */
   private hint(sc: Scene): string {
@@ -252,6 +297,7 @@ export class App {
     if (sc.focus) out.push(UI.hintFocus(sc.focus.map(name).join('、')));
     if (sc.galaxy?.model) out.push(UI.hintModel);
     if (sc.illus) out.push(UI.hintIllus);
+    if (sc.near) out.push(UI.hintNear);
     if (sc.mode) out.push(UI.hintMode(MODE_NAMES[sc.mode]));
     return out.join(' · ');
   }
@@ -268,8 +314,16 @@ export class App {
     this.status.set({ view: '' });
     this.caption.set({ hint: '' });
     const sc = c.scene;
-    if (!(sc.layers || sc.extra || sc.focus || sc.mode || sc.galaxy)) return;
-    this.galaxy.store.set({ layers: this.galaxyLayers(), focus: [], model: false, sig: 0, lumEx: 0 });
+    this.restoreGroups();
+    if (!(sc.layers || sc.extra || sc.focus || sc.mode || sc.galaxy || sc.near)) return;
+    this.galaxy.store.set({
+      layers: this.galaxyLayers(),
+      focus: [],
+      model: false,
+      sig: 0,
+      lumEx: 0,
+      near: this.settings.get().near,
+    });
     this.cosmic.store.set({ layers: this.cosmicLayers() });
     this.applyMode(this.userMode);
   }

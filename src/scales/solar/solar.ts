@@ -14,14 +14,13 @@ import {
   DoubleSide,
   Float32BufferAttribute,
   Group,
-  Line,
-  LineBasicMaterial,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   PointLight,
   RingGeometry,
+  type ShaderMaterial,
   SphereGeometry,
   Sprite,
   SpriteMaterial,
@@ -35,8 +34,11 @@ import { Store } from '../../engine/core/store';
 import type { SimClock } from '../../engine/core/time';
 import { AU, D2R, J2000, KM, smoothstep } from '../../engine/core/units';
 import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
+import { type OrbitLine, orbitLine, setOrbitPoints } from '../../engine/render/orbitLine';
 import { BODIES, type BodyDef, GM_SUN } from './bodies';
+import { Markers } from './markers';
 import { SmallBodies } from './smallBodies';
+import { setSunMap, sunMaterial } from './sunMaterial';
 
 export interface SolarState {
   /** schematic scale: bodies enlarged, moon systems spread out (heliocentric distances unchanged) */
@@ -50,6 +52,9 @@ export interface SolarState {
 const K_SUN = 10;
 const K_BODY = 100;
 const K_MOON_DIST = 30;
+/** orbit tracks by kind (after Solar-System-Explorer's categories): brightness and width relative to a planet's */
+const ORBIT_OP: Record<string, number> = { planet: 0.62, moon: 0.53, dwarf: 0.37, small: 0.25, star: 0 };
+const ORBIT_W: Record<string, number> = { planet: 1.6, moon: 1.5, dwarf: 1.3, small: 1.1, star: 1 };
 /** typical semi-major axes (AU) of the small-body groups (near-Earth, inner belt, main belt, Trojans, centaurs, TNOs) */
 const GROUP_A = [1.5, 2.2, 2.8, 5.2, 15, 44];
 
@@ -87,7 +92,7 @@ interface Body {
   Rd: number;
   /** semi-major axis (pc) of the orbit around the Sun or the parent */
   a: number;
-  orbit?: Line;
+  orbit?: OrbitLine;
   orbitJd: number;
   orbitK: number;
   texState: 0 | 1 | 2;
@@ -127,10 +132,10 @@ function orbitPoint(el: number[], E: number, out: number[]) {
 export class SolarModule implements SceneModule {
   readonly id = 'solar';
   readonly store = new Store<SolarState>({
-    schematic: true,
+    schematic: false,
     orbits: true,
     small: true,
-    smallGroups: [true, true, true, true, true, true],
+    smallGroups: [false, false, false, false, false, false],
   });
   readonly bodies = new Map<string, Body>();
   readonly root = new Group();
@@ -138,7 +143,8 @@ export class SolarModule implements SceneModule {
   /** 0..1 animated schematic factor */
   k = 0;
   private orbitGroup = new Group();
-  private light = new PointLight(0xffffff, 2.6, 0, 0);
+  // Lambert shading divides by pi: ~2.3 pi makes a fully lit surface show about its texture's own brightness after tone mapping
+  private light = new PointLight(0xffffff, 7.2, 0, 0);
   private ambient = new AmbientLight(0xffffff, 0.05);
   private glow: Sprite;
   private lastJd = Number.NaN;
@@ -146,6 +152,11 @@ export class SolarModule implements SceneModule {
   private loader = new TextureLoader();
   private tmp = new Vector3();
   private tmp2 = new Vector3();
+  private tmp3 = new Vector3();
+  private tmp4 = new Vector3();
+  private fwd = new Vector3();
+  private markers: Markers;
+  private bodyList: Body[] = [];
   private sunR = 695700 * KM;
 
   constructor(
@@ -159,10 +170,7 @@ export class SolarModule implements SceneModule {
     for (const def of BODIES) {
       const R = def.r * KM;
       const orient = new Group();
-      const mat =
-        def.kind === 'star'
-          ? new MeshBasicMaterial({ color: new Color(4, 3.4, 2.6) })
-          : new MeshLambertMaterial({ color: new Color(def.color) });
+      const mat = def.kind === 'star' ? sunMaterial() : new MeshLambertMaterial({ color: new Color(def.color) });
       const mesh = new Mesh(sphere, mat);
       mesh.scale.set(1, 1 - (def.f || 0), 1);
       orient.add(mesh);
@@ -220,6 +228,9 @@ export class SolarModule implements SceneModule {
       this.bodies.set(def.id, b);
     }
     for (const b of this.bodies.values()) if (b.def.parent) b.parent = this.bodies.get(b.def.parent);
+    this.bodyList = [...this.bodies.values()];
+    this.markers = new Markers(this.bodyList.map((b) => b.def.color));
+    this.orbitGroup.add(this.markers.points);
     // anchors: the Sun's exists (engine); every other body hangs below the Sun or its parent. Their regions (soi) are
     // empty: double precision around the Sun is enough everywhere in the solar system, anchors are only followed.
     const sun = engine.anchors.get('sun');
@@ -460,6 +471,7 @@ export class SolarModule implements SceneModule {
     sb.Rd = this.dispRadius(sb);
     A.get('sun').radius = sb.Rd;
     this.small.mat.uniforms.uT.value = jd - J2000;
+    this.small.sketchMat.uniforms.uT.value = jd - J2000;
   }
 
   // ---------------- orbits ----------------
@@ -506,16 +518,11 @@ export class SolarModule implements SceneModule {
     b.orbitK = this.k;
     const pts = this.orbitPoints(b);
     if (!b.orbit) {
-      const col = new Color(d.kind === 'planet' ? '#5d7392' : d.kind === 'moon' ? '#6f7f99' : '#6b6478');
-      b.orbit = new Line(
-        new BufferGeometry(),
-        new LineBasicMaterial({ color: col, transparent: true, opacity: 0.5, depthWrite: false }),
-      );
-      b.orbit.frustumCulled = false;
-      this.orbitGroup.add(b.orbit);
+      // slate-grey tracks; planets a little wider than moons and small bodies
+      b.orbit = orbitLine('#8995a7', ORBIT_W[d.kind]);
+      this.orbitGroup.add(b.orbit.line);
     }
-    b.orbit.geometry.setAttribute('position', new Float32BufferAttribute(pts, 3));
-    b.orbit.geometry.attributes.position.needsUpdate = true;
+    setOrbitPoints(b.orbit, pts);
   }
 
   // ---------------- per frame ----------------
@@ -530,10 +537,13 @@ export class SolarModule implements SceneModule {
     this.loader.load(this.texBase + b.def.tex, (t: Texture) => {
       t.colorSpace = SRGBColorSpace;
       t.anisotropy = 4;
-      const m = b.mesh.material as MeshLambertMaterial;
-      m.map = t;
-      m.color.set(b.def.kind === 'star' ? new Color(2.6, 6.5, 22) : 0xffffff);
-      m.needsUpdate = true;
+      if (b.def.kind === 'star') setSunMap(b.mesh.material as ShaderMaterial, t);
+      else {
+        const m = b.mesh.material as MeshLambertMaterial;
+        m.map = t;
+        m.color.set(0xffffff);
+        m.needsUpdate = true;
+      }
       b.texState = 2;
       this.engine.dirty();
     });
@@ -548,10 +558,11 @@ export class SolarModule implements SceneModule {
     const vis = s < 0.5;
     this.root.visible = true;
     const sunPos = this.posOf('sun', this.tmp2);
+    const fwd = e.camera.getWorldDirection(this.fwd);
     this.light.position.copy(sunPos);
     this.orbitGroup.position.copy(sunPos);
     this.small.group.position.copy(sunPos);
-    for (const b of this.bodies.values()) {
+    this.bodyList.forEach((b, bi) => {
       const p = b.def.id === 'sun' ? sunPos : this.posOf(b.def.id, this.tmp);
       b.orient.position.copy(p);
       b.orient.scale.setScalar(b.Rd);
@@ -560,35 +571,56 @@ export class SolarModule implements SceneModule {
       const px = (b.Rd / Math.max(d, 1e-20)) * ctx.pxScale;
       b.orient.visible = vis && px > 0.15;
       if (px > 6) this.loadTex(b);
+      if (b.def.id === 'sun') {
+        this.markers.set(bi, 0, 0, 0, 0);
+        return;
+      }
+      const c = b.parent ? this.posOf(b.parent.def.id, this.tmp3) : sunPos;
+      const a = b.parent ? this.spread(b, new Vector3(b.a, 0, 0), new Vector3()).x : b.a;
+      const ref = b.parent ? c.distanceTo(cam) : s;
+      // shown while the orbit is a sensible size on screen: not from far beyond it, not from deep inside it
+      const near = vis ? smoothstep(a * 0.04, a * 0.3, ref) * (1 - smoothstep(a * 60, a * 600, ref)) : 0;
+      // the dot fades as the disc grows; moons need their parent's system to be close
+      this.markers.set(bi, p.x - sunPos.x, p.y - sunPos.y, p.z - sunPos.z, near * (1 - smoothstep(1.5, 4, px)) * 0.9);
       // orbits: around the Sun in the orbit group, moons around their parent
-      if (st.orbits && vis && b.def.id !== 'sun') {
+      if (st.orbits && vis) {
         this.updateOrbit(b);
         const o = b.orbit!;
-        if (b.parent) o.position.copy(this.posOf(b.parent.def.id, this.tmp)).sub(sunPos);
-        else o.position.set(0, 0, 0);
-        const a = b.parent ? this.spread(b, new Vector3(b.a, 0, 0), new Vector3()).x : b.a;
-        const ref = b.parent ? this.posOf(b.parent.def.id, new Vector3()).distanceTo(cam) : s;
+        o.line.position.copy(c).sub(sunPos);
+        // the followed body's track a little brighter
+        const hi = e.follow === b.def.id ? 1.35 : 1;
         // moon orbits are hidden while flying (looking at the sky from beside a planet they cut across it)
-        const op =
-          (b.parent && ctx.fly ? 0 : 1) *
-          smoothstep(a * 0.04, a * 0.3, ref) *
-          (1 - smoothstep(a * 60, a * 600, ref)) *
-          (b.def.kind === 'planet' ? 0.55 : 0.35);
-        (o.material as LineBasicMaterial).opacity = op;
-        o.visible = op > 0.01;
-      } else if (b.orbit) b.orbit.visible = false;
-    }
+        const op = (b.parent && ctx.fly ? 0 : 1) * near * ORBIT_OP[b.def.kind] * hi;
+        const m = o.mat;
+        m.opacity = Math.min(1, op);
+        m.resolution.set(innerWidth, innerHeight);
+        // depth cue: the centre's view-space depth and the orbit's size
+        m.cue.uCz.value = -this.tmp4.copy(c).sub(cam).dot(fwd);
+        m.cue.uA.value = Math.max(a, 1e-20);
+        o.line.visible = op > 0.01;
+      } else if (b.orbit) b.orbit.line.visible = false;
+    });
+    this.markers.commit(4.5 * e.dpr);
     // small bodies: between the inner solar system and the Kuiper belt
     const so = st.small ? smoothstep(0.05 * AU, 0.4 * AU, s) * (1 - smoothstep(300 * AU, 3000 * AU, s)) : 0;
     this.small.group.visible = so > 0.01;
     if (so > 0.01) {
-      this.small.load();
+      // the catalogue is fetched only once a group is switched on
+      if (st.smallGroups.some(Boolean)) this.small.load();
       const u = this.small.mat.uniforms;
       u.uK.value = 0.55 * so;
       u.uSize.value = 1.6 * e.dpr;
       // each group fades once zoomed out far beyond its orbits (dense inner belts would merge into a glowing blob)
       const sa = s / AU;
-      u.uOn.value = st.smallGroups.map((x, i) => (x ? 1 - smoothstep(GROUP_A[i] * 6, GROUP_A[i] * 30, sa) : 0));
+      const fade = (i: number) => 1 - smoothstep(GROUP_A[i] * 6, GROUP_A[i] * 30, sa);
+      u.uOn.value = st.smallGroups.map((x, i) => (x ? fade(i) : 0));
+      // with the main belt off, a sparse sketch of it stays (illustrative)
+      const k = st.smallGroups[2] ? 0 : fade(2);
+      const v = this.small.sketchMat.uniforms;
+      v.uK.value = 0.5 * so;
+      v.uSize.value = 1.8 * e.dpr;
+      v.uOn.value = [0, 0, k, 0, 0, 0];
+      this.small.sketch.visible = k > 0.01;
     }
     // the Sun as a star: brightness from its apparent magnitude (as the naked-eye stars), size fixed on screen
     const ds = sunPos.distanceTo(cam);

@@ -61,10 +61,34 @@ export interface OrbitsManifest {
   count: number;
 }
 
+/** seeded pseudo-random numbers in 0..1 (fixed, so the sketch never reshuffles) */
+const rnd = (i: number, salt: number) => {
+  const v = Math.sin((i + 1) * 127.1 + salt * 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/** a sketch of the main belt for when the catalogue is off: a few hundred made-up orbits with the belt's typical
+ * spread (a 2.1-3.3 AU, low e and i), drawn sparse and faint. Illustrative, not catalogue objects. */
+function sketchBelt(n: number): Float32Array {
+  const f = new Float32Array(n * 8);
+  for (let i = 0; i < n; i++) {
+    const a = 2.1 + 1.2 * rnd(i, 1);
+    f.set([a, 0.02 + 0.2 * rnd(i, 2), 18 * rnd(i, 3) ** 2, 360 * rnd(i, 4), 360 * rnd(i, 5), 360 * rnd(i, 6), 0, 2], i * 8);
+  }
+  return f;
+}
+
+export const SKETCH_MAX = 800;
+
 export class SmallBodies {
   readonly group = new Group();
   readonly mat: ShaderMaterial;
+  /** the illustrative main belt (shown when the catalogue's main belt is off) */
+  readonly sketch: Points;
+  readonly sketchMat: ShaderMaterial;
   manifest: OrbitsManifest | null = null;
+  /** share of the catalogue drawn (the quality setting) */
+  private frac = 1;
   loaded = 0;
   private requested = false;
 
@@ -93,6 +117,22 @@ export class SmallBodies {
       depthTest: true,
       blending: AdditiveBlending,
     });
+    this.sketchMat = this.mat.clone();
+    this.sketchMat.uniforms.uOn.value = [0, 0, 1, 0, 0, 0];
+    this.sketch = this.points(sketchBelt(SKETCH_MAX), this.sketchMat);
+    this.group.add(this.sketch);
+  }
+
+  private points(f: Float32Array, mat: ShaderMaterial): Points {
+    const ib = new InterleavedBuffer(f, 8);
+    const g = new BufferGeometry();
+    g.setAttribute('el0', new InterleavedBufferAttribute(ib, 4, 0));
+    g.setAttribute('el1', new InterleavedBufferAttribute(ib, 4, 4));
+    // three needs a position attribute to know the vertex count
+    g.setAttribute('position', new BufferAttribute(new Float32Array((f.length / 8) * 3), 3));
+    const p = new Points(g, mat);
+    p.frustumCulled = false;
+    return p;
   }
 
   /** fetch the catalogue (once, when first needed) */
@@ -111,16 +151,21 @@ export class SmallBodies {
       .catch((e) => console.error('small bodies', e));
   }
 
+  /** draw only a share of the catalogue and of the sketch (each chunk is a random sample of the sky) */
+  setFraction(f: number) {
+    this.frac = f;
+    for (const c of this.group.children) {
+      const p = c as Points;
+      const n = p.geometry.attributes.position.count;
+      p.geometry.setDrawRange(0, Math.ceil(n * f));
+    }
+    this.onChange();
+  }
+
   private add(buf: ArrayBuffer) {
     const f = new Float32Array(buf);
-    const ib = new InterleavedBuffer(f, 8);
-    const g = new BufferGeometry();
-    g.setAttribute('el0', new InterleavedBufferAttribute(ib, 4, 0));
-    g.setAttribute('el1', new InterleavedBufferAttribute(ib, 4, 4));
-    // three needs a position attribute to know the vertex count
-    g.setAttribute('position', new BufferAttribute(new Float32Array((f.length / 8) * 3), 3));
-    const p = new Points(g, this.mat);
-    p.frustumCulled = false;
+    const p = this.points(f, this.mat);
+    p.geometry.setDrawRange(0, Math.ceil((f.length / 8) * this.frac));
     this.group.add(p);
     this.loaded += f.length / 8;
     this.onChange();

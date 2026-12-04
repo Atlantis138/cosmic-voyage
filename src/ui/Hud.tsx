@@ -5,7 +5,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Vector3 } from 'three';
 import { RAIL, SCENE_BY_ID, TOURS } from '../content/scenes';
-import { TIME_RATES } from '../content/strings/zh/solar';
+import { TIME_RATES, TIME_UI } from '../content/strings/zh/solar';
 import { UI } from '../content/strings/zh/ui';
 import type { Store } from '../engine/core/store';
 import { jdToDate } from '../engine/core/time';
@@ -13,7 +13,7 @@ import { SUN_POSITION } from '../engine/core/units';
 import { fmtDist, PC_LY } from '../scales/common';
 import { fmtGyr } from '../scales/cosmic/cosmic';
 import { type App, SCALE_NAMES, type ScaleId } from './app';
-import Panel from './Panel';
+import Panel, { TABS, type Tab } from './Panel';
 
 export function useStore<T extends object>(s: Store<T>): T {
   return useSyncExternalStore(s.subscribe.bind(s), s.getSnapshot.bind(s));
@@ -50,15 +50,17 @@ const wide = () => innerWidth >= 900 && !matchMedia('(pointer:coarse)').matches;
 
 export default function Hud({ app, home }: { app: App; home: string }) {
   const status = useStore(app.status);
-  const [panel, setPanel] = useState(wide);
+  // the panel's tab, or null when closed (open on wide screens from the start)
+  const [tab, setTab] = useState<Tab | null>(() => (wide() ? 'scenes' : null));
+  const panel = tab !== null;
   return (
     <div className={`hud${panel ? ' with-panel' : ''}`}>
       <Head app={app} home={home} />
-      <NavBar app={app} panel={panel} openPanel={() => setPanel(true)} />
+      <NavBar app={app} tab={tab} setTab={(t) => setTab(t === tab ? null : t)} />
       <Rail app={app} />
       <ScaleBar app={app} />
       <Caption app={app} />
-      {panel && <Panel app={app} onClose={() => setPanel(false)} home={home} />}
+      {tab && <Panel app={app} tab={tab} setTab={setTab} onClose={() => setTab(null)} home={home} />}
       <Progress app={app} />
       {status.error && <div className="toast err">{UI.loadError(status.error)}</div>}
       <TimeBar app={app} />
@@ -91,7 +93,7 @@ function Head({ app, home }: { app: App; home: string }) {
   );
 }
 
-function NavBar({ app, panel, openPanel }: { app: App; panel: boolean; openPanel: () => void }) {
+function NavBar({ app, tab, setTab }: { app: App; tab: Tab | null; setTab: (t: Tab) => void }) {
   const nav = useNav(app);
   const [done, setDone] = useState(false);
   const share = () =>
@@ -135,11 +137,21 @@ function NavBar({ app, panel, openPanel }: { app: App; panel: boolean; openPanel
       <button type="button" className="pillbtn" title={UI.shareTitle} onClick={share}>
         {done ? UI.copied : UI.share}
       </button>
-      {!panel && (
-        <button type="button" className="pillbtn" aria-expanded={false} onClick={openPanel}>
-          {UI.panel}
-        </button>
-      )}
+      {/* the panel's three entries; the open one is lit, a second press closes it */}
+      <div className="seg pill entries">
+        {TABS.map(([t, n]) => (
+          <button
+            type="button"
+            key={t}
+            className={tab === t ? 'on' : ''}
+            aria-expanded={tab === t}
+            title={t === 'settings' ? UI.tabSettingsTitle : undefined}
+            onClick={() => setTab(t)}
+          >
+            {t === 'settings' ? '⚙' : n}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -306,24 +318,47 @@ function Progress({ app }: { app: App }) {
   );
 }
 
+/** the signed ladder of time rates: reverse from fastest to slowest, then forward from slowest to fastest */
+const LADDER = [...TIME_RATES.map(([r]) => -r).reverse(), ...TIME_RATES.map(([r]) => r)];
+const rateName = (r: number) => {
+  const n = TIME_RATES.find(([x]) => x === Math.abs(r))?.[1] ?? '';
+  return r < 0 ? TIME_UI.back(n) : n;
+};
+
 function TimeBar({ app }: { app: App }) {
   useFrame(app, 500);
+  const set = useStore(app.settings);
   const clock = app.engine.clock;
   const [, setN] = useState(0);
+  // the rate to resume with after a pause
+  const [last, setLast] = useState(1);
   useEffect(() => clock.subscribe(() => setN((x) => x + 1)), [clock]);
-  if (scaleOf(app.engine.ctx.s) !== 'solar') return null;
+  if (!set.timebar || scaleOf(app.engine.ctx.s) !== 'solar') return null;
   const d = jdToDate(clock.jd);
   const pad = (x: number) => String(x).padStart(2, '0');
   const ds = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const r = clock.rate;
+  const step = (k: number) => {
+    const i = LADDER.indexOf(r || last);
+    const n = LADDER[Math.max(0, Math.min(LADDER.length - 1, i + k))];
+    clock.setRate(n);
+    setLast(n);
+  };
+  const toggle = () => clock.setRate(r ? 0 : last);
   return (
     <div className="timebar">
+      <button type="button" aria-label={TIME_UI.slower} title={TIME_UI.slower} onClick={() => step(-1)}>
+        ◀◀
+      </button>
+      <button type="button" className="play" aria-label={r ? TIME_UI.pause : TIME_UI.play} onClick={toggle}>
+        {r ? '❚❚' : '▶'}
+      </button>
+      <button type="button" aria-label={TIME_UI.faster} title={TIME_UI.faster} onClick={() => step(1)}>
+        ▶▶
+      </button>
+      <span className="rate">{r ? rateName(r) : TIME_UI.paused}</span>
       <span className="date">{ds}</span>
-      {TIME_RATES.map(([r, n]) => (
-        <button type="button" key={n} className={clock.rate === r ? 'on' : ''} onClick={() => clock.setRate(r)}>
-          {n}
-        </button>
-      ))}
-      <button type="button" onClick={() => clock.set(Date.now() / 86_400_000 + 2_440_587.5)} title={UI.nowTitle}>
+      <button type="button" className="now" onClick={() => clock.set(Date.now() / 86_400_000 + 2_440_587.5)} title={UI.nowTitle}>
         {UI.now}
       </button>
     </div>

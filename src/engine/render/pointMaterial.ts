@@ -30,6 +30,7 @@ uniform float uMagA; uniform float uMagB; uniform float uMref;
 uniform vec3 uHoleC; uniform float uHoleR; uniform float uHoleK;
 uniform float uK; uniform float uDens; uniform float uS;
 uniform float uEye; uniform float uKe; uniform float uMlim; uniform float uWt; uniform float uDiff;
+uniform float uNear; uniform float uNearR;
 #ifndef STARS
 uniform float uComp; uniform float uSel[64]; uniform float uRmax; uniform vec3 uSunRel; uniform float uTint;
 uniform vec3 uSlabN; uniform float uSlabD; uniform float uSlabW; uniform float uFocus; uniform float uFar; uniform float uLw;
@@ -92,14 +93,18 @@ void main(){
   if (uEye > 0.0) {
     float I = uWt * pow(10.0, -0.4 * (M + 5.0 * log(dist / 10.0) / 2.302585 - uMlim));
 #ifdef STARS
+    // 突出近邻恒星: faint stars within uNearR of the camera are lifted towards a moderately bright star (never
+    // above it, so the brightest stay as they are); the more distant stars and the glow behind them dimmed
+    float nr = uNear * (1.0 - smoothstep(uNearR * 0.5, uNearR, dist));
     if (uWt < 1.5) {
+      I = max(I, min(I * 3000.0, 60.0) * nr) * (1.0 - 0.6 * (uNear - nr));
       // one star: a point that never grows with nearness, slightly larger when bright, with a soft halo
       pxE = uMinPx * clamp(pow(max(I, 1.0), 0.25), 1.0, 7.0);
       halo = clamp((pxE / uMinPx - 1.0) / 2.0, 0.0, 1.0);
       aE = uKe * I * (uMinPx * uMinPx) / (pxE * pxE);
     } else {
       // a point standing for many fainter stars: their light adds up to the glow of the Milky Way
-      I *= uDiff;
+      I *= uDiff * (1.0 - 0.65 * uNear);
       pxE = uMinPx * clamp(sqrt(I / 0.25), 1.0, 2.2);
       aE = uKe * I * (uMinPx * uMinPx) / (pxE * pxE) * smoothstep(80.0, 400.0, dist);
     }
@@ -183,6 +188,8 @@ export function makePointMaterial(o: PointMaterialOptions): ShaderMaterial {
     uHoleC: { value: new Vector3() },
     uHoleR: { value: 0 },
     uHoleK: { value: 0 },
+    uNear: { value: 0 },
+    uNearR: { value: 20 },
   };
   if (o.flavour === 'galaxies') {
     const sel = o.sel && o.sel.length === 64 ? o.sel : new Array(64).fill(1);

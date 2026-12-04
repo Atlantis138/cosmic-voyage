@@ -44,6 +44,8 @@ export interface GalaxyState {
   /** layers a scene is about: the other visible layers are dimmed to FOCUS_DIM (empty: none dimmed) */
   focus: string[];
   budget: number;
+  /** 突出近邻恒星: faint stars near the camera lifted, the background dimmed (in the solar neighbourhood) */
+  near: boolean;
 }
 
 /** brightness of the layers outside a scene's focus */
@@ -178,6 +180,7 @@ export class GalaxyModule implements SceneModule {
       layers: Object.fromEntries(LAYERS.map((l) => [l.id, true])),
       focus: [],
       budget: mobile ? 800_000 : 1_600_000,
+      near: false,
     });
     const ramp = RAMP();
     const common = {
@@ -679,6 +682,11 @@ export class GalaxyModule implements SceneModule {
     const ml = this.mlim(s);
     const diff = GLOW_DIFF * glowBoost(s);
     const dpr = this.engine.dpr;
+    // the near-star emphasis eases in and out, and only acts on neighbourhood scales
+    const nt = st.near ? 1 - smoothstep(300, 1500, s) : 0;
+    this.nearK += Math.sign(nt - this.nearK) * Math.min(Math.abs(nt - this.nearK), (ctx.dt || 0.02) * 1.5);
+    if (Math.abs(nt - this.nearK) > 1e-3) this.engine.dirty();
+    const nearK = this.nearK;
     for (const d of this.datasets)
       for (const P of d.parts) {
         const u = P.mat.uniforms;
@@ -687,6 +695,8 @@ export class GalaxyModule implements SceneModule {
         u.uMlim.value = ml;
         u.uDiff.value = diff;
         u.uS.value = 0.5 * s;
+        u.uNear.value = nearK;
+        u.uNearR.value = Math.max(20, 1.2 * s);
         const m0 = L.minPx || 1.35;
         u.uMinPx.value = (m0 + (1.5 - m0) * w) * dpr;
       }
@@ -715,6 +725,7 @@ export class GalaxyModule implements SceneModule {
     return false;
   }
 
+  private nearK = 0;
   private lmPos: Vector3[] = [];
 
   landmarks(out: Landmark[]) {

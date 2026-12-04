@@ -64,12 +64,13 @@ body {
   text-shadow:
     0 0 3px #000,
     0 0 6px #000;
-  padding-left: 9px;
+  padding-left: 7px;
 }
 .lb::before {
   content: "";
   position: absolute;
-  left: 0;
+  /* centred on the object */
+  left: -2px;
   top: 50%;
   width: 4px;
   height: 4px;
@@ -82,6 +83,7 @@ body {
   cursor: pointer;
 }
 .lb.go::before {
+  left: -3px;
   width: 6px;
   height: 6px;
   margin-top: -3px;
@@ -521,6 +523,58 @@ body {
   display: flex;
   gap: 6px;
 }
+/* the panel's tabs */
+.ptop .tabs {
+  display: flex;
+  gap: 2px;
+}
+.ptop .tabs button {
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 4px 10px 5px;
+  font-size: 14px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+.ptop .tabs button.on {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+/* a foldable section: its title is the switch */
+.sec.fold > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.sec.fold > summary::-webkit-details-marker {
+  display: none;
+}
+.sec.fold > summary h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.sec.fold > summary h3::before {
+  content: "▸";
+  font-size: 11px;
+  transition: transform 0.15s;
+}
+.sec.fold[open] > summary h3::before {
+  transform: rotate(90deg);
+}
+.sec.fold:not([open]) > summary h3 {
+  margin-bottom: 0;
+}
+details.fine > summary {
+  cursor: pointer;
+  margin: 8px 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* the three entries in the bar at the top */
+.seg.pill.entries button {
+  padding: 4px 11px;
+}
 .pbtns button {
   height: 26px;
   min-width: 26px;
@@ -905,38 +959,63 @@ body {
 
 /* time of the solar system */
 .timebar {
+  /* docked at the bottom right, above the scale bar */
   position: fixed;
-  left: 50%;
-  top: 104px;
-  transform: translateX(-50%);
+  right: 16px;
+  bottom: 62px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border-radius: 999px;
+  gap: 2px;
+  padding: 3px 4px;
+  border-radius: 10px;
   background: var(--panel);
   border: 1px solid var(--line);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   font-size: 12px;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .with-panel .timebar {
-  left: calc((100% - var(--pw) - 24px) / 2);
+  right: calc(var(--pw) + 28px);
 }
-.timebar .date {
-  padding: 0 8px;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
+/* not enough room beside the caption: two rows, date and "now" below */
+@media (max-width: 1240px) and (min-width: 761px) {
+  .with-panel .timebar {
+    flex-wrap: wrap;
+    width: 214px;
+    row-gap: 0;
+  }
+  .with-panel .timebar .date {
+    border-left: 0;
+  }
 }
 .timebar button {
   background: none;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 7px;
+  font-size: 11px;
+  letter-spacing: -1px;
+  color: var(--ink);
 }
-.timebar button.on {
-  border-color: var(--accent);
+.timebar button.play {
+  width: 28px;
+  color: var(--accent);
+}
+.timebar .rate {
+  min-width: 76px;
+  padding: 0 6px;
+  color: var(--ink);
+}
+.timebar .date {
+  padding: 0 6px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+}
+.timebar button.now {
+  letter-spacing: 0;
+  font-size: 12px;
   color: var(--accent);
 }
 
@@ -982,6 +1061,17 @@ body {
     right: 12px;
     justify-content: flex-end;
     flex-wrap: wrap;
+  }
+  /* one row: tighter buttons */
+  .navbar {
+    gap: 6px;
+  }
+  .seg.pill button,
+  .seg.pill.entries button {
+    padding: 4px 9px;
+  }
+  .pillbtn {
+    padding: 6px 10px;
   }
   .panel {
     left: 0;
@@ -1030,10 +1120,21 @@ body {
     width: calc(100vw - 24px);
     max-height: 34vh;
   }
+  /* phones: the time bar takes the row above the controls, the caption moves up */
   .timebar,
   .with-panel .timebar {
-    left: 50%;
-    top: 140px;
+    left: 12px;
+    right: auto;
+    bottom: 56px;
+  }
+  .viewer:has(.timebar) .caption {
+    bottom: 100px;
+  }
+  .viewer:has(.flyhud) .timebar {
+    bottom: 100px;
+  }
+  .viewer:has(.flyhud):has(.timebar) .caption {
+    bottom: 146px;
   }
   /* flying: the controls take two rows, the caption gets lower and the joystick sits above it */
   .viewer:has(.flyhud) .caption {

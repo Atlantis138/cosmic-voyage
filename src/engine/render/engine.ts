@@ -107,7 +107,7 @@ export class Engine {
   readonly labels: LabelLayer;
   readonly nav: Navigator;
   readonly hdr: boolean;
-  readonly dpr: number;
+  dpr: number;
   readonly isMobile: boolean;
   readonly modules: SceneModule[] = [];
   origin: Anchor;
@@ -263,6 +263,15 @@ export class Engine {
 
   pxScale(): number {
     return (innerHeight * this.dpr) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+  }
+
+  /** the render resolution: device pixels per CSS pixel, at most `cap` (the quality setting) */
+  setDprCap(cap: number) {
+    const d = Math.min(window.devicePixelRatio || 1, cap);
+    if (d === this.dpr) return;
+    this.dpr = d;
+    this.renderer.setPixelRatio(d);
+    this.resize();
   }
 
   resize = () => {

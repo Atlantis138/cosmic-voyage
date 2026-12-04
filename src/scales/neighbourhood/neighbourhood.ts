@@ -1,8 +1,13 @@
 // The solar neighbourhood: constellation figures drawn between the true 3D positions of their stars (illustrative:
 // the figures are a human convention), and the names of the bright stars. The stars themselves are drawn by the
 // galaxy module (the complete 100 pc census and the naked-eye stars).
-import { BufferGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineSegments, Vector3 } from 'three';
+import { Color, Group, Vector3 } from 'three';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
+import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { CONSTELLATIONS } from '../../content/strings/zh/constellations';
+import { NEAR_STARS } from '../../content/strings/zh/neighbourhood';
+import { equatorialToFrame } from '../../engine/core/frames';
 import { Store } from '../../engine/core/store';
 import { smoothstep } from '../../engine/core/units';
 import type { Engine, FrameContext, SceneModule } from '../../engine/render/engine';
@@ -25,8 +30,15 @@ export class NeighbourhoodModule implements SceneModule {
   readonly id = 'neighbourhood';
   readonly store = new Store<NeighbourhoodState>({ lines: true, names: true, illus: true });
   readonly root = new Group();
-  private mat = new LineBasicMaterial({ color: 0x4f78b8, transparent: true, opacity: 0, depthWrite: false });
-  private lines: LineSegments | null = null;
+  // faint grey-blue figures, thinner and dimmer than the orbits (after Solar-System-Explorer)
+  private mat = new LineMaterial({
+    color: new Color('#91a3c0'),
+    linewidth: 0.9,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  private lines: LineSegments2 | null = null;
   private dSun = 0;
   /** 0..1: is the sky the subject (flying, or looking around among the stars), rather than the solar system? */
   private sky = 0;
@@ -59,9 +71,9 @@ export class NeighbourhoodModule implements SceneModule {
     const sky = (await r.json()) as Sky;
     const pos: number[] = [];
     for (const c of sky.constellations) for (const l of c.lines) pos.push(...l);
-    const g = new BufferGeometry();
-    g.setAttribute('position', new Float32BufferAttribute(pos, 3));
-    this.lines = new LineSegments(g, this.mat);
+    const g = new LineSegmentsGeometry();
+    g.setPositions(pos);
+    this.lines = new LineSegments2(g, this.mat);
     this.lines.frustumCulled = false;
     this.root.add(this.lines);
     const e = this.engine;
@@ -74,6 +86,23 @@ export class NeighbourhoodModule implements SceneModule {
         pos: sunAt(c.label),
         rule: () => this.store.get().lines && this.store.get().names && this.sky > 0.3 && this.dSun < 6,
       });
+    // famous nearby stars too faint for the naked eye: named once out among the stars, near them
+    for (const [name, ra, dec, dist] of NEAR_STARS) {
+      const a = ra * 15 * (Math.PI / 180);
+      const b = dec * (Math.PI / 180);
+      const p = equatorialToFrame(Math.cos(b) * Math.cos(a), Math.cos(b) * Math.sin(a), Math.sin(b)).multiplyScalar(dist);
+      const v = [p.x, p.y, p.z];
+      const o = new Vector3();
+      e.labels.add({
+        text: name,
+        kind: 'star',
+        // the subject of the neighbourhood views: ahead of all but the brightest stars' names
+        pr: 8,
+        pos: sunAt(v),
+        rule: (ctx, d) => this.store.get().names && ctx.s > 0.3 && ctx.s < 60 && d < 2.5 * ctx.s + 4,
+        go: () => goTo(e, () => sunAt(v)(o), 0.3),
+      });
+    }
     // the brightest stars: named when seen from near the Sun, or close to the star itself
     for (const s of sky.stars) {
       if (s[4] > 4) continue;
@@ -113,8 +142,9 @@ export class NeighbourhoodModule implements SceneModule {
     // the figures only make sense seen from (near) the Sun
     // in the solar system they are shown only when flying (looking at the sky), not around the orbit sandbox
     this.sky = Math.max(ctx.fly ? 1 : 0, smoothstep(0.02, 0.3, ctx.s)) * (1 - smoothstep(4, 24, this.dSun));
-    const o = this.store.get().lines ? 0.42 * this.sky : 0;
+    const o = this.store.get().lines ? 0.24 * this.sky : 0;
     this.mat.opacity = o;
+    this.mat.resolution.set(innerWidth, innerHeight);
     if (this.lines) this.lines.visible = o > 0.005;
     this.structures.update(ctx);
     return false;

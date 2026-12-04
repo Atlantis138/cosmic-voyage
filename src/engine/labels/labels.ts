@@ -38,8 +38,19 @@ export class LabelLayer {
     readonly el: HTMLElement,
     readonly engine: Engine,
   ) {
-    this.max = engine.isMobile ? 9 : 15;
-    this.perKind = { star: engine.isMobile ? 5 : 7, neb: engine.isMobile ? 3 : 4, body: engine.isMobile ? 7 : 12 };
+    this.max = 0;
+    this.perKind = {};
+    this.setDensity(1);
+  }
+
+  /** how many labels at most: 0 few, 1 medium, 2 many; scaled by the screen (phone, tablet, desktop) */
+  setDensity(k: 0 | 1 | 2) {
+    const phone = Math.min(innerWidth, innerHeight) < 500;
+    const caps = phone ? [7, 14, 22] : this.engine.isMobile ? [12, 22, 34] : [16, 30, 46];
+    const m = caps[k];
+    this.max = m;
+    // stars may take most of the screen's labels, nebulae a quarter, solar-system bodies most
+    this.perKind = { star: Math.round(m * 0.65), neb: Math.round(m * 0.25), body: Math.round(m * 0.8) };
   }
 
   add(spec: LabelSpec): Label {

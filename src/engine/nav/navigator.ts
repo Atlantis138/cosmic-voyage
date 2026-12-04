@@ -147,11 +147,13 @@ export class Navigator {
     n: 0,
     d0: 0,
   };
-  private fov = { orbit: 50, fly: 66 };
+  /** vertical field of view (degrees): one for both modes, so switching never zooms */
+  fovDeg = 60;
   private listeners = new Set<() => void>();
   private vF = new Vector3();
   private vR = new Vector3();
   private vD = new Vector3();
+  private vSun = new Vector3();
   private up = new Vector3(0, 1, 0);
   private kbSph = new Spherical();
   private kbOff = new Vector3();
@@ -234,7 +236,11 @@ export class Navigator {
   }
 
   flySpeed(): number {
-    return Math.min(3e10, Math.max(1e-13, 0.4 * this.engine.nearestLandmark())) * 2 ** this.lvl;
+    // calmer near the Sun: about a third of the speed inside the planetary system, the full speed beyond ~1 pc
+    const dSun = this.engine.anchorLocal('sun', this.vSun).distanceTo(this.engine.camera.position);
+    const t = Math.min(1, Math.max(0, (Math.log10(Math.max(dSun, 1e-12)) + 5) / 5));
+    const calm = 0.35 + 0.65 * t * t * (3 - 2 * t);
+    return Math.min(3e10, Math.max(1e-13, 0.4 * calm * this.engine.nearestLandmark())) * 2 ** this.lvl;
   }
 
   private focusR(): number {
@@ -429,7 +435,7 @@ export class Navigator {
       this.controls.minDistance = a?.radius ? a.radius * 1.15 : 1e-13;
       if (!this.tween) changed = this.controls.update() || this.controls.autoRotate;
     }
-    const fov = this.fov[this.mode];
+    const fov = this.fovDeg;
     if (Math.abs(cam.fov - fov) > 0.02) {
       cam.fov += (fov - cam.fov) * (1 - Math.exp(-dt * 5));
       cam.updateProjectionMatrix();

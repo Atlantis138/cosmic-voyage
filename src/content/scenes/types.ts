@@ -24,6 +24,10 @@ export interface Scene {
   mode?: BrightMode;
   /** 银河尺度的设置 */
   galaxy?: { sig?: number; lumEx?: number; model?: boolean; neb?: boolean };
+  /** 突出近邻恒星（暗的近邻恒星提亮、背景调暗）；不写则用读者自己的设置 */
+  near?: boolean;
+  /** 太阳系尺度的设置：groups = 打开这些小天体星表分组（0 近地、1 内主带、2 主带、3 特洛伊、4 半人马、5 海外天体） */
+  solar?: { groups?: number[] };
   /** 示意结构（日球层、奥尔特云、本地泡、拉德克利夫波）是这一场景的主题：强制显示 */
   illus?: boolean;
   /** 说明卡片里的按钮：fog = 收回/放开上帝之指 */
