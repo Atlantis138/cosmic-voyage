@@ -628,14 +628,14 @@ export class CosmicModule implements SceneModule {
     lg: { comp: 0.1, sg: false },
     lv: { comp: 0.2, sg: true },
     virgo: { comp: 0.2, sg: true },
-    lan: { comp: 0.5, sg: true, iso: true },
-    zoa: { comp: 0.5, sg: false, zoa: true, iso: true },
-    sc: { comp: 0.6, sg: true, iso: true },
-    web: { comp: 0.6, sg: false, slab: true, slabKind: 'eq', thick: 64, fil: true },
-    fog: { comp: 0.3, sg: false, slab: true, slabKind: 'view', thick: 20, sys: false },
-    voids: { comp: 0.7, sg: false, slab: true, slabKind: 'eq', thick: 24, void: true },
-    deep: { comp: 0.8, sg: false, cmb: false },
-    cmb: { comp: 0.8, sg: false, cmb: true },
+    lan: { comp: 0.25, sg: true, iso: true },
+    zoa: { comp: 0.25, sg: false, zoa: true, iso: true },
+    sc: { comp: 0.3, sg: true, iso: true },
+    web: { comp: 0.3, sg: false, slab: true, slabKind: 'eq', thick: 64, fil: true },
+    fog: { comp: 0.25, sg: false, slab: true, slabKind: 'view', thick: 20, sys: false },
+    voids: { comp: 0.3, sg: false, slab: true, slabKind: 'eq', thick: 24, void: true },
+    deep: { comp: 0.3, sg: false, cmb: false },
+    cmb: { comp: 0.3, sg: false, cmb: true },
   };
 
   /** apply a view's settings; overlays not named are switched off */
@@ -756,7 +756,8 @@ export class CosmicModule implements SceneModule {
     // depth cue: around the centre of the view (none in a slice, which already isolates a layer); its floor keeps the
     // distant universe as a faint background, more of it with more compensation
     const focus = st.slab ? 1e15 : ctx.fly ? Math.max(this.engine.nearestLandmark() * 2, 1e4) : s;
-    const far = Math.min(1, (0.25 + 2.5 * st.comp) / this.autoK);
+    // capped well below 1, so that the distant survey never outshines the region looked at
+    const far = Math.min(0.45, (0.15 + 1.5 * st.comp) / this.autoK);
     for (const P of this.ds.parts) {
       const u = P.mat.uniforms;
       (u.uSlabN.value as Vector3).copy(this.slabN);
