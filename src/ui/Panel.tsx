@@ -628,8 +628,8 @@ function CosmicSec({ app, open }: { app: App; open: boolean }) {
         <Range
           label={UI.cmbK}
           min={0}
-          max={2}
-          step={0.05}
+          max={5}
+          step={0.1}
           value={c.cmbK}
           set={(v) => app.cosmic.store.set({ cmbK: v })}
           out={`${Math.round(c.cmbK * 100)}%`}

@@ -37,8 +37,8 @@ import { type BrightnessState, eyeWeight, limitingMag } from '../brightness';
 import { absPos, goTo, type NamedView, PC_LY, sph } from '../common';
 
 /** the CMB sphere: brightness and saturation of the map (1 = as the image) */
-const CMB_GAIN = 0.6;
-const CMB_SAT = 0.65;
+const CMB_GAIN = 0.09;
+const CMB_SAT = 0.6;
 
 const MPC = 1e6;
 const UP = new Vector3(0, 1, 0);
