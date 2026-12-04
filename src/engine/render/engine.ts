@@ -27,15 +27,29 @@ import { LabelLayer } from '../labels/labels';
 import { Navigator } from '../nav/navigator';
 
 /**
- * A perspective camera whose projection is divided by the near distance. Clip-space w is then the depth in units of
- * the near plane, so three's logarithmic depth (log2(1 + w)) keeps its precision when the scene is measured in parsecs
- * and the camera is 1e-7 pc from a planet. The projected (x/w, y/w) and the frustum are unchanged.
+ * A perspective camera whose projection is multiplied by k = min(1 / near, K_MAX). Clip-space w is then the depth in
+ * units of 1 / k, so three's logarithmic depth (log2(1 + w)) keeps its precision when the scene is measured in parsecs
+ * and the camera is 1e-7 pc from a planet (about 80 km of depth resolution there). K_MAX keeps w of the distant
+ * content below ~1e10: beyond that, texture interpolation across triangles breaks down (seen on nebula sprites).
+ * The projected (x/w, y/w) and the frustum are unchanged.
  */
+const K_MAX = 1e6;
+
 class DepthCamera extends PerspectiveCamera {
+  /** the factor the projection is multiplied by */
+  k = 1;
+
   override updateProjectionMatrix() {
     super.updateProjectionMatrix();
-    this.projectionMatrix.multiplyScalar(1 / this.near);
+    this.k = Math.min(1 / this.near, K_MAX);
+    this.projectionMatrix.multiplyScalar(this.k);
     this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
+    // Depth comes from the logarithmic gl_FragDepth, so clip-space z is only used for clipping. With near/far ratios
+    // of 1e20 it sits within float32 rounding of the far plane and random triangles get clipped: set it to 0, so
+    // only geometry behind the camera (w < 0) is clipped. The inverse above (for unprojecting rays) is kept.
+    const m = this.projectionMatrix.elements;
+    m[10] = 0;
+    m[14] = 0;
   }
 }
 
@@ -320,9 +334,9 @@ export class Engine {
       this.camera.updateProjectionMatrix();
     }
     const r = this.renderer;
-    // the renderer derives the log-depth constant from camera.far: give it the far distance in near-plane units
-    const cam = this.camera;
-    cam.far = FAR / cam.near;
+    // the renderer derives the log-depth constant from camera.far: give it the far distance in the scaled units
+    const cam = this.camera as DepthCamera;
+    cam.far = FAR * cam.k;
     if (this.rt && this.post) {
       r.setRenderTarget(this.rt);
       r.setClearColor(new Color(0, 0, 0), 1);

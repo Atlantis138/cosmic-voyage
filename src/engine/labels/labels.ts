@@ -86,8 +86,11 @@ export class LabelLayer {
       const d = l.p.distanceTo(cam.position);
       let ok = l.rule(ctx, d);
       if (ok) {
-        this.tmp.copy(l.p).project(cam);
-        ok = this.tmp.z < 1 && this.tmp.z > -1 && Math.abs(this.tmp.x) < 1.02 && Math.abs(this.tmp.y) < 1.02;
+        // in front of the camera (view-space z < 0; the projection's z carries no depth, see engine.ts)
+        this.tmp.copy(l.p).applyMatrix4(cam.matrixWorldInverse);
+        ok = this.tmp.z < 0;
+        this.tmp.applyMatrix4(cam.projectionMatrix);
+        ok &&= Math.abs(this.tmp.x) < 1.02 && Math.abs(this.tmp.y) < 1.02;
       }
       if (ok) for (const o of this.occluders) if (o(l.p, d)) ok = false;
       if (!ok) {
