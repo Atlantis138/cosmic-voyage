@@ -6,7 +6,7 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check": "tsc --noEmit && biome check .",
+    "check": "astro sync && tsc --noEmit && biome check .",
     "fix": "biome check --write .",
     "test": "vitest run",
     "e2e": "playwright test --trace off"
