@@ -506,7 +506,8 @@ function Readout({ app }: { app: App }) {
   const sc = scaleOf(ctx.s);
   const nav = app.engine.nav;
   let extra = '';
-  if (dSun > 2e5) {
+  // nearer than ~10 Mpc, redshifts are dominated by peculiar motions: no Hubble-flow readout there
+  if (dSun > 1e7) {
     const z = app.cosmic.zOfD(dSun);
     extra = `红移 z ≈ ${z < 0.1 ? z.toFixed(3) : z.toFixed(2)} · 光行 ${fmtGyr(app.cosmic.tOfD(dSun))}`;
   }
