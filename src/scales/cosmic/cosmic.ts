@@ -8,7 +8,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
-  type Color,
+  Color,
   DoubleSide,
   Float32BufferAttribute,
   Group,
@@ -22,6 +22,7 @@ import {
   PlaneGeometry,
   ShaderMaterial,
   SphereGeometry,
+  SRGBColorSpace,
   TextureLoader,
   Vector3,
 } from 'three';
@@ -34,6 +35,10 @@ import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/r
 import { rampTexture, rawColor } from '../../engine/render/ramps';
 import { type BrightnessState, eyeWeight, limitingMag } from '../brightness';
 import { absPos, goTo, type NamedView, PC_LY, sph } from '../common';
+
+/** the CMB sphere: brightness and saturation of the map (1 = as the image) */
+const CMB_GAIN = 0.6;
+const CMB_SAT = 0.65;
 
 const MPC = 1e6;
 const UP = new Vector3(0, 1, 0);
@@ -81,6 +86,8 @@ export interface CosmicState {
   fil: boolean;
   void: boolean;
   cmb: boolean;
+  /** brightness of the CMB sphere (1: the default) */
+  cmbK: number;
   zoa: boolean;
   sg: boolean;
   slab: boolean;
@@ -218,6 +225,7 @@ export class CosmicModule implements SceneModule {
       fil: false,
       void: false,
       cmb: true,
+      cmbK: 1,
       zoa: false,
       sg: false,
       slab: false,
@@ -499,10 +507,26 @@ export class CosmicModule implements SceneModule {
     if (this.cmb || !this.ex.cmb) return;
     const tex = new TextureLoader().load(this.url + this.ex.cmb.file, () => this.engine.dirty());
     tex.anisotropy = this.engine.renderer.capabilities.getMaxAnisotropy();
-    this.cmb = new Mesh(
-      new SphereGeometry(this.ex.cmb.r, 160, 80),
-      new MeshBasicMaterial({ map: tex, side: BackSide, transparent: true, opacity: 0, depthWrite: false, depthTest: false }),
-    );
+    // the map is an sRGB image: decoded, its mid-tones are no longer lifted. Dimmed and a little desaturated, so that
+    // a sphere filling the view reads as a backdrop, not a glare (the pattern, the measured part, stays as clear)
+    tex.colorSpace = SRGBColorSpace;
+    const mat = new MeshBasicMaterial({
+      map: tex,
+      color: new Color(CMB_GAIN, CMB_GAIN, CMB_GAIN),
+      side: BackSide,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      depthTest: false,
+    });
+    mat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+         diffuseColor.rgb = mix( vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), diffuseColor.rgb, ${CMB_SAT.toFixed(2)} );`,
+      );
+    };
+    this.cmb = new Mesh(new SphereGeometry(this.ex.cmb.r, 160, 80), mat);
     this.cmb.position.copy(SUN);
     this.cmb.renderOrder = -10;
     this.cmb.frustumCulled = false;
@@ -781,7 +805,9 @@ export class CosmicModule implements SceneModule {
     if (this.fil) this.fil.visible = st.fil && fade > 0.1;
     if (this.cmb) {
       const o = st.cmb ? 0.9 * smoothstep(2.5e9, 1.2e10, s) : 0;
-      (this.cmb.material as MeshBasicMaterial).opacity = o;
+      const m = this.cmb.material as MeshBasicMaterial;
+      m.opacity = o;
+      m.color.setScalar(CMB_GAIN * st.cmbK);
       this.cmb.visible = o > 0.003;
     }
     for (const d of this.discs) {

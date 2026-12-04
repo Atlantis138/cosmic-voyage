@@ -624,6 +624,17 @@ function CosmicSec({ app, open }: { app: App; open: boolean }) {
           <Tag k={kind} /> {OVERLAY_TEXT[k]}
         </Check>
       ))}
+      {c.cmb && (
+        <Range
+          label={UI.cmbK}
+          min={0}
+          max={2}
+          step={0.05}
+          value={c.cmbK}
+          set={(v) => app.cosmic.store.set({ cmbK: v })}
+          out={`${Math.round(c.cmbK * 100)}%`}
+        />
+      )}
       <Check on={c.rings} set={(v) => app.cosmic.store.set({ rings: v })}>
         <Tag k="illustrative" /> {UI.cosmicRings}
       </Check>
