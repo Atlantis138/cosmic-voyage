@@ -94,10 +94,10 @@ export function neighbourhoodViewSpecs(): Record<string, () => ViewSpec> {
     return [r * Math.sin(p) * Math.cos(a), r * Math.cos(p), r * Math.sin(p) * Math.sin(a)];
   };
   return {
-    nearby: () => ({ anchor: 'sun', target: [0, 0, 0], cam: sph(14, 62, 205) }),
+    nearby: () => ({ anchor: 'sun', target: [0.3, 0, 0.3], cam: sph(7, 62, 150) }),
     nb100: () => ({ anchor: 'sun', target: [0, 0, 0], cam: sph(560, 58, 205) }),
-    // the Sun and alpha Centauri (l 316, 1.34 pc) side by side
-    alphacen: () => ({ anchor: 'sun', target: [0.48, 0, 0.46], cam: sph(3.2, 62, 140) }),
+    // the Sun and the Hyades (l 180, b -22, 47 pc), the Ursa Major group on the other side
+    hyades: () => ({ anchor: 'sun', target: [-32, -6, 4], cam: sph(110, 62, 140) }),
     bubble: () => ({ anchor: 'sun', target: [0, 0, 0], cam: sph(1050, 72, 215) }),
     // the Radcliffe Wave runs from Canis Major to Cygnus: seen across its course, a little above the disc
     wave: () => ({ anchor: 'sun', target: [-290, -20, -290], cam: sph(3100, 74, 206) }),
@@ -105,4 +105,4 @@ export function neighbourhoodViewSpecs(): Record<string, () => ViewSpec> {
 }
 
 export const SOLAR_IDS = ['earth', 'moonsys', 'inner', 'jupiter', 'saturn', 'outer', 'kuiper', 'helio', 'hills', 'oort', 'sky'];
-export const NB_IDS = ['alphacen', 'nearby', 'nb100', 'bubble', 'wave'];
+export const NB_IDS = ['nearby', 'hyades', 'nb100', 'bubble', 'wave'];

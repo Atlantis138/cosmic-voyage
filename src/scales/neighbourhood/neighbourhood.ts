@@ -76,15 +76,20 @@ export class NeighbourhoodModule implements SceneModule {
       });
     // the brightest stars: named when seen from near the Sun, or close to the star itself
     for (const s of sky.stars) {
-      if (s[4] > 3.2) continue;
+      if (s[4] > 4) continue;
       const v = [s[1], s[2], s[3]];
       e.labels.add({
         text: s[0],
         kind: 'star',
         pr: 8.2 - 0.5 * s[4],
         pos: sunAt(v),
-        rule: (_ctx, d) =>
-          this.store.get().names && ((this.sky > 0.3 && this.dSun < 80) || (d < 30 && d > 1e-3 && this.dSun > 0.05)),
+        // seen from (near) the Sun as a sky; out among the stars, those within a few view distances (the label layer
+        // keeps the brightest where they would overlap); close to the star itself
+        rule: (ctx, d) =>
+          this.store.get().names &&
+          ((this.sky > 0.3 && this.dSun < 80) ||
+            (ctx.s > 0.3 && ctx.s < 900 && d < 2.5 * ctx.s + 2) ||
+            (d < 30 && d > 1e-3 && this.dSun > 0.05)),
         go: () =>
           goTo(
             e,
