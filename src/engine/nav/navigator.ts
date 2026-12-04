@@ -125,8 +125,6 @@ function typing(e: KeyboardEvent): boolean {
 export class Navigator {
   readonly controls: FreeOrbit;
   mode: NavMode = 'orbit';
-  yaw = 0;
-  pitch = 0;
   lvl = 0;
   joy: [number, number] = [0, 0];
   spin = false;
@@ -134,7 +132,12 @@ export class Navigator {
   readonly vel = new Vector3();
   private held: Record<string, boolean> = {};
   private tween: Tween | null = null;
-  private lookTween: { s: number; y0: number; p0: number; y1: number; p1: number } | null = null;
+  private lookTween: { s: number; q0: Quaternion; q1: Quaternion } | null = null;
+  /** the camera's orientation while flying: turned about its own axes, so there is no pole to get stuck at */
+  private look = new Quaternion();
+  /** the view scale while flying: carried over from orbiting, so switching changes nothing on screen; while moving it
+   * eases (by the distance flown) towards twice the distance to the nearest landmark */
+  private flyS = 1;
   private drag: {
     p: Record<number, { x: number; y: number }>;
     n: number;
@@ -211,7 +214,7 @@ export class Navigator {
   /** characteristic scale of the view (pc) */
   scale(): number {
     const cam = this.engine.camera.position;
-    if (this.mode === 'fly' && !this.tween) return Math.max(1e-14, this.engine.nearestLandmark() * 2);
+    if (this.mode === 'fly' && !this.tween) return Math.max(1e-14, this.flyS);
     return Math.max(1e-14, cam.distanceTo(this.controls.target));
   }
 
@@ -248,33 +251,36 @@ export class Navigator {
   }
 
   private fwd(v: Vector3): Vector3 {
-    // yaw / pitch relative to the up direction
-    v.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
-    return v.applyQuaternion(qA.setFromUnitVectors(Y, this.up));
+    return v.set(0, 0, -1).applyQuaternion(this.look);
+  }
+
+  /** turn the view about the camera's own up (yaw) and right (pitch) axes */
+  private turn(yaw: number, pitch: number) {
+    this.look.multiply(qA.setFromAxisAngle(Y, yaw)).multiply(qB.setFromAxisAngle(X, pitch)).normalize();
   }
 
   private syncYawPitch() {
-    const v = this.engine.camera.getWorldDirection(this.vF).applyQuaternion(qA.setFromUnitVectors(this.up, Y));
-    this.yaw = Math.atan2(-v.x, -v.z);
-    this.pitch = Math.asin(Math.max(-1, Math.min(1, v.y)));
+    this.look.copy(this.engine.camera.quaternion);
   }
 
   private applyYawPitch() {
-    const cam = this.engine.camera;
-    cam.quaternion.setFromUnitVectors(Y, this.up);
-    cam.quaternion.multiply(qA.setFromAxisAngle(Y, this.yaw).multiply(qB.setFromAxisAngle(X, this.pitch)));
+    this.engine.camera.quaternion.copy(this.look);
   }
 
   setMode(m: NavMode) {
     if (m === this.mode) return;
+    const s0 = this.scale();
     this.mode = m;
     if (m === 'fly') {
+      this.flyS = s0;
       this.syncYawPitch();
       this.vel.set(0, 0, 0);
       this.controls.enabled = false;
     } else {
       this.lookTween = null;
-      this.controls.target.copy(this.engine.camera.position).add(this.fwd(this.vF).multiplyScalar(this.focusR()));
+      // keep the roll the flight ended with: the orbit controls take the camera's current up
+      this.engine.camera.up.set(0, 1, 0).applyQuaternion(this.look);
+      this.controls.target.copy(this.engine.camera.position).add(this.fwd(this.vF).multiplyScalar(this.flyS));
       this.controls.enabled = true;
     }
     this.engine.dirty();
@@ -485,13 +491,16 @@ export class Navigator {
   private flyUpdate(dt: number, now: number): boolean {
     const h = this.held;
     let act = false;
-    if (this.tween) return true;
+    if (this.tween) {
+      // a flight to somewhere: the scale is that of the flight, and stays so afterwards
+      this.flyS = Math.max(1e-14, this.engine.camera.position.distanceTo(this.controls.target));
+      return true;
+    }
     if (this.lookTween) {
       const lt = this.lookTween;
       const u = Math.min(1, (now - lt.s) / 700);
       const e = 1 - (1 - u) ** 3;
-      this.yaw = lt.y0 + (lt.y1 - lt.y0) * e;
-      this.pitch = lt.p0 + (lt.p1 - lt.p0) * e;
+      this.look.slerpQuaternions(lt.q0, lt.q1, e);
       if (u >= 1) this.lookTween = null;
       act = true;
     }
@@ -502,29 +511,32 @@ export class Navigator {
     const tp = (h.ArrowUp ? 1 : 0) - (h.ArrowDown ? 1 : 0);
     const input = mx || my || mz || ty || tp || this.drag.n;
     if (ty || tp) {
-      this.yaw += ty * 1.1 * dt;
-      this.pitch += tp * 0.9 * dt;
+      this.turn(ty * 1.1 * dt, tp * 0.9 * dt);
       act = true;
     }
     if (this.spin && !input && !this.lookTween) {
-      this.yaw -= 0.035 * dt;
+      // slow turn about the scene's up direction
+      this.look.premultiply(qA.setFromAxisAngle(this.up, -0.035 * dt)).normalize();
       act = true;
     }
-    this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
     const sp = this.flySpeed() * (h.shift ? 4 : 1);
     this.fwd(this.vF);
-    this.vR.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).applyQuaternion(qA.setFromUnitVectors(Y, this.up));
-    this.vD.set(0, 0, 0).addScaledVector(this.vF, mz).addScaledVector(this.vR, mx).addScaledVector(this.up, my);
+    this.vR.set(1, 0, 0).applyQuaternion(this.look);
+    // up and down along the camera's own up
+    this.vD.set(0, 1, 0).applyQuaternion(this.look).multiplyScalar(my).addScaledVector(this.vF, mz).addScaledVector(this.vR, mx);
     if (this.vD.lengthSq() > 1) this.vD.normalize();
     this.vel.lerp(this.vD.multiplyScalar(sp), 1 - Math.exp(-dt * 5));
     const cam = this.engine.camera;
     if (this.vel.lengthSq() < sp * sp * 1e-6) this.vel.set(0, 0, 0);
     else {
       cam.position.addScaledVector(this.vel, dt);
+      const goal = Math.max(1e-14, this.engine.nearestLandmark() * 2);
+      const k = 1 - Math.exp((-this.vel.length() * dt) / Math.max(this.flyS * 0.3, 1e-14));
+      this.flyS = Math.exp(Math.log(this.flyS) + (Math.log(goal) - Math.log(this.flyS)) * k);
       act = true;
     }
     this.applyYawPitch();
-    this.controls.target.copy(cam.position).addScaledVector(this.vF, this.focusR());
+    this.controls.target.copy(cam.position).addScaledVector(this.vF, this.flyS);
     if (act && now % 150 < 20) this.emit();
     return act || !!input;
   }
@@ -556,17 +568,9 @@ export class Navigator {
     const r = this.ray(x, y);
     const cam = this.engine.camera;
     if (this.mode === 'fly') {
-      const rl = r.clone().applyQuaternion(new Quaternion().setFromUnitVectors(this.up, Y));
-      const y1 = Math.atan2(-rl.x, -rl.z);
-      let dy = y1 - this.yaw;
-      dy -= Math.round(dy / (2 * Math.PI)) * 2 * Math.PI;
-      this.lookTween = {
-        s: performance.now(),
-        y0: this.yaw,
-        p0: this.pitch,
-        y1: this.yaw + dy,
-        p1: Math.asin(Math.max(-1, Math.min(1, rl.y))),
-      };
+      // turn towards the clicked direction by the shortest rotation
+      const q1 = new Quaternion().setFromUnitVectors(this.fwd(new Vector3()), r).multiply(this.look);
+      this.lookTween = { s: performance.now(), q0: this.look.clone(), q1 };
     } else {
       const D = this.pickDepth(r, 9) || cam.position.distanceTo(this.controls.target);
       const t1 = cam.position.clone().addScaledVector(r, D);
@@ -634,8 +638,7 @@ export class Navigator {
     if (!q || this.mode !== 'fly') return;
     if (this.drag.n === 1) {
       const k = (this.engine.camera.fov * D2R) / innerHeight; // grab the sky: the point under the finger stays under it
-      this.yaw += (e.clientX - q.x) * k;
-      this.pitch += (e.clientY - q.y) * k;
+      this.turn((e.clientX - q.x) * k, (e.clientY - q.y) * k);
     }
     q.x = e.clientX;
     q.y = e.clientY;

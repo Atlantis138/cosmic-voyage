@@ -52,5 +52,6 @@ export function limitingMag(s: number, exposure: number, offset = 0, glow = fals
 
 /** the light of the diffuse glow relative to single stars (see limitingMag) */
 export function glowBoost(s: number): number {
-  return Math.min(Math.max(1, s / GLOW_S[0]), GLOW_S[1] / GLOW_S[0]) ** 2;
+  // grows gently (a steep rise brightened the view towards the Galactic centre all at once around 100-300 pc)
+  return Math.min(Math.max(1, s / GLOW_S[0]), GLOW_S[1] / GLOW_S[0]) ** 1.5;
 }

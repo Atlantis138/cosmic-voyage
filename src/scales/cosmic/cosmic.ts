@@ -210,7 +210,7 @@ export class CosmicModule implements SceneModule {
       lw: 0,
       survey: false,
       sys: true,
-      comp: 0.6,
+      comp: 0.25,
       exposure: 0,
       sharp: 0.6,
       layers: Object.fromEntries(LAYERS.map((l) => [l.id, !l.off && !l.hidden])),
@@ -318,7 +318,8 @@ export class CosmicModule implements SceneModule {
         opacity,
         blending: AdditiveBlending,
         depthWrite: false,
-        depthTest: false,
+        // solid bodies (planets) hide it; points write no depth, so stars never do
+        depthTest: true,
         side: DoubleSide,
       }),
     );
@@ -366,7 +367,8 @@ export class CosmicModule implements SceneModule {
         transparent: true,
         opacity: 0,
         depthWrite: false,
-        depthTest: false,
+        // solid bodies (planets) hide it; points write no depth, so stars never do
+        depthTest: true,
         blending: AdditiveBlending,
       }),
     );
@@ -383,7 +385,7 @@ export class CosmicModule implements SceneModule {
       }
       const line = new Line(
         new BufferGeometry().setFromPoints(pts),
-        new LineBasicMaterial({ color: rawColor(col), transparent: true, opacity: 0.5, depthWrite: false, depthTest: false }),
+        new LineBasicMaterial({ color: rawColor(col), transparent: true, opacity: 0.5, depthWrite: false }),
       );
       this.ringGroup.add(line);
       const r = { line, R, op: 0 };
@@ -437,7 +439,8 @@ export class CosmicModule implements SceneModule {
               uniforms: { uCol: { value: rawColor(cols[k]) }, uOp: { value: ops[k] }, uFade: this.isoFade },
               transparent: true,
               depthWrite: false,
-              depthTest: false,
+              // solid bodies (planets) hide it; points write no depth, so stars never do
+              depthTest: true,
               side: DoubleSide,
               blending: AdditiveBlending,
               vertexShader:
@@ -478,7 +481,8 @@ export class CosmicModule implements SceneModule {
             transparent: true,
             blending: AdditiveBlending,
             depthWrite: false,
-            depthTest: false,
+            // solid bodies (planets) hide it; points write no depth, so stars never do
+            depthTest: true,
             vertexShader:
               'uniform vec3 uSlabN; uniform float uSlabD; uniform float uSlabW; varying float vA; void main(){ vA = uSlabW > 0.0 ? 1.0 - smoothstep(uSlabW * 0.6, uSlabW, abs(dot(position, uSlabN) - uSlabD)) : 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
             fragmentShader:
@@ -533,7 +537,8 @@ export class CosmicModule implements SceneModule {
         pr: PR[cls] || 4,
         pos: absPos(e, p),
         rule: (ctx, d) =>
-          this.fade > 0.3 && (ctx.fly ? d > near * 0.3 && d <= far : ctx.s >= near && ctx.s <= far) && this.inSlab(p),
+          // the same rule whether orbiting or flying: the view scale or the distance to the label in range
+          this.fade > 0.3 && ((ctx.s >= near && ctx.s <= far) || (d > near * 0.3 && d <= far)) && this.inSlab(p),
         go: go ? () => goTo(e, () => e.toLocal(p), go) : undefined,
       });
       if (/big|cl|sc|gal|grp/.test(cls)) this.landmarkAbs.push(p);

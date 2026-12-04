@@ -137,21 +137,23 @@ function NavBar({ app, tab, setTab }: { app: App; tab: Tab | null; setTab: (t: T
       <button type="button" className="pillbtn" title={UI.shareTitle} onClick={share}>
         {done ? UI.copied : UI.share}
       </button>
-      {/* the panel's three entries; the open one is lit, a second press closes it */}
-      <div className="seg pill entries">
-        {TABS.map(([t, n]) => (
-          <button
-            type="button"
-            key={t}
-            className={tab === t ? 'on' : ''}
-            aria-expanded={tab === t}
-            title={t === 'settings' ? UI.tabSettingsTitle : undefined}
-            onClick={() => setTab(t)}
-          >
-            {t === 'settings' ? '⚙' : n}
-          </button>
-        ))}
-      </div>
+      {/* the panel's three entries, while it is closed (open, its own tabs take over) */}
+      {!tab && (
+        <div className="seg pill entries">
+          {TABS.map(([t, n]) => (
+            <button
+              type="button"
+              key={t}
+              className={tab === t ? 'on' : ''}
+              aria-expanded={tab === t}
+              title={t === 'settings' ? UI.tabSettingsTitle : undefined}
+              onClick={() => setTab(t)}
+            >
+              {t === 'settings' ? '⚙' : n}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

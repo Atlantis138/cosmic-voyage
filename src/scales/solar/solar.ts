@@ -35,6 +35,7 @@ import type { SimClock } from '../../engine/core/time';
 import { AU, D2R, J2000, KM, smoothstep } from '../../engine/core/units';
 import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
 import { type OrbitLine, orbitLine, setOrbitPoints } from '../../engine/render/orbitLine';
+import { trueColor } from '../../engine/render/trueColor';
 import { BODIES, type BodyDef, GM_SUN } from './bodies';
 import { Markers } from './markers';
 import { SmallBodies } from './smallBodies';
@@ -143,8 +144,8 @@ export class SolarModule implements SceneModule {
   /** 0..1 animated schematic factor */
   k = 0;
   private orbitGroup = new Group();
-  // Lambert shading divides by pi: ~2.3 pi makes a fully lit surface show about its texture's own brightness after tone mapping
-  private light = new PointLight(0xffffff, 7.2, 0, 0);
+  // intensity pi: Lambert shading divides by pi, so a fully lit surface shows its map's own colour (trueColor)
+  private light = new PointLight(0xffffff, Math.PI, 0, 0);
   private ambient = new AmbientLight(0xffffff, 0.05);
   private glow: Sprite;
   private lastJd = Number.NaN;
@@ -170,7 +171,10 @@ export class SolarModule implements SceneModule {
     for (const def of BODIES) {
       const R = def.r * KM;
       const orient = new Group();
-      const mat = def.kind === 'star' ? sunMaterial() : new MeshLambertMaterial({ color: new Color(def.color) });
+      const mat =
+        def.kind === 'star'
+          ? sunMaterial(engine.hdr)
+          : trueColor(new MeshLambertMaterial({ color: new Color(def.color) }), engine.hdr);
       const mesh = new Mesh(sphere, mat);
       mesh.scale.set(1, 1 - (def.f || 0), 1);
       orient.add(mesh);
@@ -207,6 +211,7 @@ export class SolarModule implements SceneModule {
           side: DoubleSide,
           depthWrite: false,
         });
+        trueColor(rm, engine.hdr);
         if (def.ring.tex) {
           this.loader.load(texBase + def.ring.tex, (t) => {
             t.colorSpace = SRGBColorSpace;
@@ -255,7 +260,8 @@ export class SolarModule implements SceneModule {
         map: new CanvasTexture(cv),
         sizeAttenuation: false,
         depthWrite: false,
-        depthTest: false,
+        // solid bodies (planets) hide it; points write no depth, so stars never do
+        depthTest: true,
         transparent: true,
         blending: AdditiveBlending,
       }),
@@ -589,8 +595,7 @@ export class SolarModule implements SceneModule {
         o.line.position.copy(c).sub(sunPos);
         // the followed body's track a little brighter
         const hi = e.follow === b.def.id ? 1.35 : 1;
-        // moon orbits are hidden while flying (looking at the sky from beside a planet they cut across it)
-        const op = (b.parent && ctx.fly ? 0 : 1) * near * ORBIT_OP[b.def.kind] * hi;
+        const op = near * ORBIT_OP[b.def.kind] * hi;
         const m = o.mat;
         m.opacity = Math.min(1, op);
         m.resolution.set(innerWidth, innerHeight);

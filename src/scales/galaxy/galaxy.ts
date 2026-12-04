@@ -48,6 +48,10 @@ export interface GalaxyState {
   near: boolean;
 }
 
+/** the light map eases in: about half inside the solar neighbourhood, full from a few kiloparsecs (seen from within
+ * the disc, the whole Galaxy's light towards its centre would otherwise flare up during the passage from the eye) */
+const lumNear = (s: number) => 0.45 + 0.55 * smoothstep(400, 3000, s);
+
 /** brightness of the layers outside a scene's focus */
 const FOCUS_DIM = 0.03;
 
@@ -283,7 +287,8 @@ export class GalaxyModule implements SceneModule {
         transparent: true,
         opacity: 0.4,
         depthWrite: false,
-        depthTest: false,
+        // solid bodies (planets) hide it; points write no depth, so stars never do
+        depthTest: true,
       });
       this.ringGroup.add(new Line(new BufferGeometry().setFromPoints(pts), m));
     }
@@ -294,10 +299,7 @@ export class GalaxyModule implements SceneModule {
       new Vector3(0, 0, 600),
     ]);
     this.ringGroup.add(
-      new LineSegments(
-        g,
-        new LineBasicMaterial({ color: rawColor(0x6d7c93), transparent: true, opacity: 0.6, depthTest: false }),
-      ),
+      new LineSegments(g, new LineBasicMaterial({ color: rawColor(0x6d7c93), transparent: true, opacity: 0.6 })),
     );
   }
 
@@ -381,7 +383,8 @@ export class GalaxyModule implements SceneModule {
         opacity: this.engine.hdr ? 0.32 : 0.6,
         blending: AdditiveBlending,
         depthWrite: false,
-        depthTest: false,
+        // solid bodies (planets) hide it; points write no depth, so stars never do
+        depthTest: true,
         // seen from below the disc too
         side: DoubleSide,
       }),
@@ -444,7 +447,8 @@ export class GalaxyModule implements SceneModule {
         transparent: true,
         opacity: 0,
         blending: AdditiveBlending,
-        depthTest: false,
+        // solid bodies (planets) hide it; points write no depth, so stars never do
+        depthTest: true,
         depthWrite: false,
         rotation: i * 1.7,
       });
@@ -460,7 +464,7 @@ export class GalaxyModule implements SceneModule {
         kind: 'neb',
         pr: 5.5,
         pos: absPos(this.engine, p),
-        rule: (ctx, d) => this.nebOn() && (ctx.s > 0.3 || ctx.fly) && (this.dSun() < 600 || d < obj),
+        rule: (_ctx, d) => this.nebOn() && (this.dSun() < 600 || d < obj),
         go: () => goTo(this.engine, () => this.engine.toLocal(p), Math.max(30, n[4] * 2.5)),
       });
     });
@@ -482,9 +486,9 @@ export class GalaxyModule implements SceneModule {
     const e = this.engine;
     const L = e.labels;
     const on = () => this.fade > 0.3 && this.ready;
-    // ordinary rule: the view scale (orbit) or the distance to the label (fly) between near and far
+    // ordinary rule, the same in both modes: the view scale or the distance to the label between near and far
     const scaleRule = (near: number, far: number) => (ctx: FrameContext, d: number) =>
-      on() && (ctx.fly ? d > 20 && d <= far : ctx.s >= near && ctx.s <= far);
+      on() && ((ctx.s >= near && ctx.s <= far) || (d > 20 && d <= far));
     const add = (text: string, abs: number[], kind: string, near: number, far: number, go: number, pr?: number) => {
       const p = new Vector3(abs[0], abs[1], abs[2]);
       L.add({
@@ -617,6 +621,7 @@ export class GalaxyModule implements SceneModule {
     const holeK = this.nb && st.layers.nb !== false && this.nb.manifest ? 1 : 0;
     // density: the number of dots behind a pixel grows with the size of the view (like the galaxies' auto exposure)
     const densK = Math.min(3e4, Math.max(0.3, (9e4 / ctx.s) ** 1.8));
+    const ln = lumNear(ctx.s);
     for (const d of this.datasets)
       for (const P of d.parts) {
         const L = P.layer.spec as GLayer;
@@ -628,7 +633,7 @@ export class GalaxyModule implements SceneModule {
         const rpd = P.m.count / Math.max(1, P.drawn || P.m.count);
         u.uK.value = dens
           ? ex * Math.min(0.6, (L.tracer ? KD_TR : KD_ORD) * densK) * rpd * this.sigGain(L, false) * fade
-          : (ex * 2 ** st.lumEx * K0 * pp * this.sigGain(L, false) * fade) / this.lref;
+          : (ex * 2 ** st.lumEx * K0 * pp * this.sigGain(L, false) * fade * ln) / this.lref;
         u.uDens.value = dens ? 1 : 0;
         u.uKe.value = KE * this.sigGain(L, true) * fade * (hdr ? 1 : 1.6);
         u.uWt.value = pp;
@@ -672,7 +677,7 @@ export class GalaxyModule implements SceneModule {
     const w = eyeWeight(this.bright.get().mode, s);
     this.eyeW = w;
     const dk = this.bright.get().mode === 'dens' ? Math.round(Math.log2(s) * 4) : 0;
-    const key = `${changed}|${dk}|${fade.toFixed(3)}|${this.engine.camera.fov.toFixed(1)}|${ctx.pxScale.toFixed(0)}|${this.ds.parts.map((P) => P.drawn).join()}|${this.nb?.parts.map((P) => P.drawn).join()}|${this.oc?.parts.map((P) => P.drawn).join()}`;
+    const key = `${changed}|${dk}|${Math.round(lumNear(s) * 40)}|${fade.toFixed(3)}|${this.engine.camera.fov.toFixed(1)}|${ctx.pxScale.toFixed(0)}|${this.ds.parts.map((P) => P.drawn).join()}|${this.nb?.parts.map((P) => P.drawn).join()}|${this.oc?.parts.map((P) => P.drawn).join()}`;
     if (key !== this.gainsKey) {
       this.gainsKey = key;
       this.applyGains(ctx);
@@ -696,13 +701,15 @@ export class GalaxyModule implements SceneModule {
         u.uDiff.value = diff;
         u.uS.value = 0.5 * s;
         u.uNear.value = nearK;
-        u.uNearR.value = Math.max(20, 1.2 * s);
+        // at most ~100 light years (30 pc): further out the lifted stars only crowd the view
+        u.uNearR.value = Math.min(30, Math.max(10, 1.2 * s));
         const m0 = L.minPx || 1.35;
         u.uMinPx.value = (m0 + (1.5 - m0) * w) * dpr;
       }
     // overlays
     const ro = this.ringOpacity(s) * (st.rings ? 1 : 0);
-    const edgeOn = ctx.fly && Math.abs(ctx.camAbs.y) < 600;
+    // inside the disc (in either mode) the rings and the arm model would only cut across the view
+    const edgeOn = Math.abs(ctx.camAbs.y) < 600 && Math.hypot(ctx.camAbs.x, ctx.camAbs.z) < 2e4;
     this.ringGroup.visible = ro > 0.01 && !edgeOn;
     this.ringGroup.children.forEach((c) => {
       const m = (c as Line).material as LineBasicMaterial;

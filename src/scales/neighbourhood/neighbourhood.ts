@@ -140,8 +140,8 @@ export class NeighbourhoodModule implements SceneModule {
     this.dSun = sun.distanceTo(e.camera.position);
     this.root.position.copy(sun);
     // the figures only make sense seen from (near) the Sun
-    // in the solar system they are shown only when flying (looking at the sky), not around the orbit sandbox
-    this.sky = Math.max(ctx.fly ? 1 : 0, smoothstep(0.02, 0.3, ctx.s)) * (1 - smoothstep(4, 24, this.dSun));
+    // (the same in both modes: orbiting and flying differ only in how one moves)
+    this.sky = 1 - smoothstep(4, 24, this.dSun);
     const o = this.store.get().lines ? 0.24 * this.sky : 0;
     this.mat.opacity = o;
     this.mat.resolution.set(innerWidth, innerHeight);
