@@ -2,17 +2,19 @@
 import { getCollection } from 'astro:content';
 import Site from '../layouts/Site.astro';
 import { SITE } from '../content/strings/zh/site';
-import { GRAND_TOUR } from '../content/tours/grand';
+import { CHAPTERS, SCENES, TOURS } from '../content/scenes';
 
 const base = import.meta.env.BASE_URL;
 const articles = (await getCollection('articles')).sort((a, b) => a.data.order - b.data.order);
 const slug = (id: string) => id.replace(/^\d+-/, '');
-const scales = [
-  { name: '太阳系', size: '约 0.001 光年', view: 'inner', text: '太阳、八大行星和它们的卫星按此刻的真实位置排列，还有十几万颗小行星与海王星外天体。' },
-  { name: '太阳邻域', size: '约 300 光年', view: 'nearby', text: 'Gaia 测出视差的 27 万颗近邻恒星，每一颗都在它的真实位置上。从太阳旁边看出去，就是我们的星空。' },
-  { name: '银河系', size: '约 10 万光年', view: 'overview', text: '由 Gaia DR4 的上亿颗恒星抽样组成的三维银河，加上造父变星、球状星团和大小麦哲伦云。' },
-  { name: '宇宙', size: '约 930 亿光年', view: 'web', text: '本星系群、近邻星系、几百万个测过红移的星系组成的宇宙网，一直到宇宙微波背景。' },
-];
+const sizes: Record<string, string> = {
+  solar: '10⁻⁴ – 1 光年',
+  local: '1 – 10⁴ 光年',
+  galaxy: '10⁴ – 10⁶ 光年',
+  group: '10⁶ – 10⁹ 光年',
+  web: '10⁹ – 10¹¹ 光年',
+};
+const chapters = CHAPTERS.map((c) => ({ ...c, size: sizes[c.id], scenes: SCENES.filter((s) => s.chapter === c.id) }));
 ---
 
 <Site wide>
@@ -20,33 +22,33 @@ const scales = [
     <div class="kicker">COSMIC VOYAGE</div>
     <h1>{SITE.name}</h1>
     <p class="lead">
-      从地球出发，穿过太阳系、近邻恒星、银河系和宇宙网，一直走到宇宙微波背景。<br />
-      每一颗星、每一个星系都放在实测的位置上，并告诉你人类是怎样一级一级量出这些距离的。
+      从地球出发，一级一级放大：太阳系、近邻恒星、本地泡、银河系、星系群、宇宙网，一直到宇宙微波背景。<br />
+      看每个尺度上宇宙是什么样子、由什么组成。每一颗星、每一个星系都放在实测的位置上。
     </p>
     <div class="btns">
-      <a class="btn primary" href={`${base}explore/#tour-1`}>▶ 开始距离阶梯导览</a>
+      <a class="btn primary" href={`${base}explore/#tour-1`}>▶ 开始漫游（{TOURS.grand.scenes.length} 站）</a>
       <a class="btn" href={`${base}explore/`}>自由漫游</a>
-      <a class="btn" href={`${base}learn/`}>阅读：认知之路</a>
+      <a class="btn" href={`${base}learn/`}>阅读：我们怎么知道</a>
     </div>
     <p class="dim">需要支持 WebGL 2 的浏览器。电脑上体验最好；手机上也可以浏览，数据约几十兆字节，建议在无线网络下打开。</p>
   </section>
 
-  <h2>四个尺度，一个连续的空间</h2>
-  <p class="dim">从行星到宇宙，相差 20 个数量级。滚动鼠标滚轮就能一路缩放过去，中间没有切换和加载画面。</p>
+  <h2>五章，一个连续的空间</h2>
+  <p class="dim">从行星到宇宙，相差二十多个数量级。滚动鼠标滚轮就能一路缩放过去，中间没有切换和加载画面。每一章也是一条导览。</p>
   <div class="cards">
     {
-      scales.map((s) => (
-        <a class="card" href={`${base}explore/#${s.view}`}>
-          <div class="scale">{s.size}</div>
-          <h3>{s.name}</h3>
-          <p>{s.text}</p>
+      chapters.map((c) => (
+        <a class="card" href={`${base}explore/#tour-${c.id}-1`}>
+          <div class="scale">{c.size}</div>
+          <h3>{c.name}</h3>
+          <p>{c.scenes.map((s) => s.title).join(' · ')}</p>
         </a>
       ))
     }
   </div>
 
-  <h2>距离阶梯</h2>
-  <p class="dim">天文学家无法拿尺子去量星星。每一级测距方法都由上一级校准，一级一级搭到宇宙的边缘。导览共 {GRAND_TOUR.length} 站，下面是每一级的故事。</p>
+  <h2>我们怎么知道</h2>
+  <p class="dim">天文学家无法拿尺子去量星星。画面里每个天体的位置，都来自一级一级接力的测距方法：每一级由上一级校准，一直搭到宇宙的边缘。漫游时，每一站的“我们怎么知道”讲这一站的测量；下面的文章把整条“距离阶梯”连起来讲。</p>
   <ol class="ladder">
     {
       articles.map((a) => (

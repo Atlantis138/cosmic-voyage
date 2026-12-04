@@ -4,9 +4,9 @@
 // the scale modules.
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Vector3 } from 'three';
+import { RAIL, SCENE_BY_ID, TOURS } from '../content/scenes';
 import { TIME_RATES } from '../content/strings/zh/solar';
-import { RAIL, UI } from '../content/strings/zh/ui';
-import { TOURS } from '../content/tours';
+import { UI } from '../content/strings/zh/ui';
 import type { Store } from '../engine/core/store';
 import { jdToDate } from '../engine/core/time';
 import { SUN_POSITION } from '../engine/core/units';
@@ -150,12 +150,12 @@ function Rail({ app }: { app: App }) {
   const status = useStore(app.status);
   const ly = app.engine.ctx.s * PC_LY * 2;
   const e = Math.log10(Math.max(ly, 1e-9));
-  let cur = RAIL[0].view;
+  let cur = RAIL[0].scene;
   let best = 1e9;
   for (const r of RAIL)
     if (Math.abs(r.exp - e) < best) {
       best = Math.abs(r.exp - e);
-      cur = r.view;
+      cur = r.scene;
     }
   return (
     <div className="rail">
@@ -165,12 +165,12 @@ function Rail({ app }: { app: App }) {
       {RAIL.map((r) => (
         <button
           type="button"
-          key={r.view}
-          title={r.title}
-          className={`${cur === r.view && best < 0.8 ? 'near' : ''} ${status.view === r.view ? 'on' : ''}`}
+          key={r.scene}
+          title={UI.railTitle(SCENE_BY_ID[r.scene].title, r.exp)}
+          className={`${cur === r.scene && best < 0.8 ? 'near' : ''} ${status.view === r.scene ? 'on' : ''} ${r.exp % 2 ? 'odd' : ''}`}
           onClick={() => {
             app.endTour();
-            app.goView(r.view);
+            app.goScene(r.scene);
           }}
         >
           10<sup>{r.exp}</sup>
@@ -243,9 +243,16 @@ function Caption({ app }: { app: App }) {
       </button>
       {cap.kicker && <div className="kicker">{cap.kicker}</div>}
       <h2>{cap.title}</h2>
+      {cap.hint && <p className="capHint">{cap.hint}</p>}
       <p>{cap.text}</p>
+      {cap.more && (
+        <details key={cap.title}>
+          <summary>{UI.more}</summary>
+          <p>{cap.more}</p>
+        </details>
+      )}
       {cap.fig === 'fog' && (
-        <button type="button" className="capbtn" onClick={() => app.cosmic.store.set({ sys: !cs.sys })}>
+        <button type="button" className="capbtn" onClick={() => app.showSys(!cs.sys)}>
           {cs.sys ? UI.fogRelease : UI.fogBack}
         </button>
       )}

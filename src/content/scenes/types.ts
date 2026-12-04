@@ -1,0 +1,37 @@
+// 场景：导览的每一站与自由浏览的每个视角都是一个场景。场景写明画面里显示什么（图层、重点、亮度模式、叠加物），
+// 让画面与文字对得上；界面会按这些设置自动生成一行“画面说明”。
+import type { BrightMode } from '../../scales/brightness';
+
+export type ChapterId = 'solar' | 'local' | 'galaxy' | 'group' | 'web';
+
+export interface Scene {
+  id: string;
+  chapter: ChapterId;
+  /** 相机视角 id；不写则与场景 id 相同 */
+  view?: string;
+  title: string;
+  /** 这个尺度上有什么结构（主线） */
+  text: string;
+  /** 我们怎么知道：测量方法与历史（展开阅读） */
+  more?: string;
+  /** 只显示这些星表图层（银河或宇宙尺度的图层 id）；不写则显示默认图层 */
+  layers?: string[];
+  /** 在默认图层之外再打开这些图层 */
+  extra?: string[];
+  /** 画面的重点：其余可见图层调暗（只用于银河尺度） */
+  focus?: string[];
+  /** 这一场景的亮度模式；不写则用读者自己选的 */
+  mode?: BrightMode;
+  /** 银河尺度的设置 */
+  galaxy?: { sig?: number; lumEx?: number; model?: boolean; neb?: boolean };
+  /** 示意结构（日球层、奥尔特云、本地泡、拉德克利夫波）是这一场景的主题：强制显示 */
+  illus?: boolean;
+  /** 说明卡片里的按钮：fog = 收回/放开上帝之指 */
+  fig?: 'fog';
+}
+
+export interface Chapter {
+  id: ChapterId;
+  name: string;
+  blurb: string;
+}

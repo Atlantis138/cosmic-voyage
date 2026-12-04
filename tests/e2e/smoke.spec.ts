@@ -29,9 +29,16 @@ test('the viewer starts at the Earth and runs the tour', async ({ page }) => {
   await page.goto('./explore/');
   await page.waitForFunction(() => (window as unknown as { cv?: unknown }).cv);
   await expect(page.locator('.caption h2')).toHaveText('地球');
-  await page.getByRole('button', { name: /距离阶梯/ }).click();
+  await page
+    .getByRole('button', { name: /宇宙漫游/ })
+    .first()
+    .click();
   await expect(page.locator('.capnav span')).toHaveText(/1 \/ \d+/);
   await page.getByRole('button', { name: /下一站/ }).click();
-  await expect(page.locator('.caption h2')).toHaveText(/地月/);
+  await expect(page.locator('.caption h2')).toHaveText(/内太阳系/);
+  // a scene that names what it shows: the hint line and the folded "how we know"
+  await page.goto('./explore/#arms');
+  await expect(page.locator('.caption .capHint')).toContainText('O、B 型星');
+  await expect(page.locator('.caption details summary')).toHaveText('我们怎么知道');
   expect(errors).toEqual([]);
 });

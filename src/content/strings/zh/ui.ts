@@ -34,18 +34,27 @@ export const UI = {
   prev: '上一站（[ 键）',
   next: '下一站（] 键）',
   endTour: '结束导览',
-  nextTour: (name: string) => `接着走“${name}” →`,
+  nextTour: (name: string) => `下一章：${name} →`,
+  more: '我们怎么知道',
+  hintOnly: (names: string) => `只显示：${names}`,
+  hintExtra: (names: string) => `加上：${names}`,
+  hintFocus: (names: string) => `突出：${names}（其余调暗）`,
+  hintModel: '旋臂模型（示意）',
+  hintIllus: '示意结构',
+  hintMode: (name: string) => `亮度：${name}`,
+  railTitle: (title: string, exp: number) => `${title}：约 10^${exp} 光年`,
+  playChapter: (name: string) => `从头走一遍“${name}”`,
   fogBack: '✓ 收回：按星系群消除上帝之指',
   fogRelease: '↺ 放开：看原始的红移空间',
 
   // panel sections
   secTours: '导览',
-  secViews: '视角',
+  secViews: '场景',
   secBright: '亮度',
   secStars: '恒星',
   secGalaxies: '星系',
   secSolar: '太阳系',
-  secNb: '太阳邻域',
+  secNb: '太阳近邻',
   secGalaxy: '银河系 · Gaia DR4',
   secCosmic: '宇宙 · 星系巡天',
   secStructure: '结构',
@@ -68,12 +77,9 @@ export const UI = {
   compDens: '“密度”模式显示原始抽样，不做补偿',
   survey: '按巡天着色',
   surveyTitle: '按所属巡天给星系着色，否则用星系本身的颜色',
-  sysStars: '变星归位（星团、矮星系、麦哲伦云）',
-  sysStarsTitle:
-    '星团、矮星系与麦哲伦云里的变星按单星周光距离会沿视线拉成指向太阳的“针”（也是一种“上帝之指”）；勾选时放回所属系统的距离',
-  sysGalaxies: '消除“上帝之指”',
-  sysGalaxiesTitle:
-    '星系团里的星系各自在团内高速运动，红移把它们沿视线拉成指向我们的“上帝之指”。勾选时按星系群把它们收回团内（星系群表来自各巡天团队）',
+  sys: '成员归位（消除“上帝之指”）',
+  sysTitle:
+    '同属一个系统的天体（星团、矮星系、麦哲伦云里的变星；星系团、星系群里的星系）各自的距离误差或高速运动，会把系统沿视线拉成一根指向我们的“手指”。勾选时把成员放回所属系统的距离（系统表来自各数据源团队）',
   labels: '名称标注',
   spin: '自动旋转',
   sharp: '锐度',
@@ -100,6 +106,8 @@ export const UI = {
   small: '小行星与海外天体（约 13.7 万颗）',
   consLines: '星座连线（只在太阳附近看星空时显示）',
   starNames: '亮星名',
+  illus: '示意结构（日球层、奥尔特云、本地泡、拉德克利夫波）',
+  illusTitle: '按文献画的草图，不是实测数据：形状与大小只是大致的',
   about: '数据与方法 →',
   keys: 'F 切换环绕 / 漫游。环绕：拖动旋转，滚轮或双指缩放，右键或双指拖动平移，双击设中心。漫游：WASD 移动，Q E 升降，方向键转向，Shift 加速，+ − 调速度；触屏用左下角摇杆。[ ] 导览翻页，Esc 结束导览，空格自动旋转。点带圆圈的名称飞过去。',
   scaleNote:
@@ -116,6 +124,9 @@ export const UI = {
   nowTitle: '回到此刻',
 };
 
+/** 读数里当前所在的尺度 */
+export const SCALES = { solar: '太阳系', neighbourhood: '太阳近邻', galaxy: '银河系', cosmic: '宇宙' };
+
 export const MODE_NAMES: Record<BrightMode, string> = { auto: '自动', eye: '肉眼', lum: '光度', dens: '密度' };
 
 export const MODE_TITLES: Record<BrightMode, string> = {
@@ -131,21 +142,6 @@ export const MODE_HINT: Record<BrightMode, string> = {
   lum: '光度：亮度只取决于天体本身，不论远近。恒星按它发出的光（代表的星数 × 光度），比画面中心更近的不会更亮；星系按“光度加权”在“每个一样亮”与“按光度”之间取舍，并按“远处补偿”补上巡天漏掉的暗星系。远观银河系或星系群时画面均匀。',
   dens: '密度：每个星表记录画成一样亮的点，不论远近与光度，画面就是数据源的抽样：Gaia 在太阳附近测得最密，巡天在近处密、远处稀，天区之外一片空白。',
 };
-
-/** 刻度栏：每一级的视角与 10 的幂（光年） */
-export const RAIL: { view: string; exp: number; title: string }[] = [
-  { view: 'inner', exp: -4, title: '内太阳系：约 10⁻⁴ 光年（几个天文单位）' },
-  { view: 'kuiper', exp: -3, title: '柯伊伯带：约 10⁻³ 光年（几十个天文单位）' },
-  { view: 'nearby', exp: 1, title: '近邻恒星：约 10 光年' },
-  { view: 'nb100', exp: 2, title: '100 秒差距内：约 300 光年' },
-  { view: 'sunhood', exp: 4, title: '太阳周围：约 1 万光年' },
-  { view: 'overview', exp: 5, title: '银河系：约 10 万光年' },
-  { view: 'lg', exp: 6, title: '本星系群：约 300 万光年' },
-  { view: 'lv', exp: 7, title: '近邻星系：约 3000 万光年' },
-  { view: 'virgo', exp: 8, title: '本超星系团：约 3 亿光年' },
-  { view: 'web', exp: 9, title: '宇宙网：约 30 亿光年' },
-  { view: 'deep', exp: 10, title: '深空：约 300 亿光年' },
-];
 
 export const HR_NAMES: Record<string, string> = {
   ob: 'O、B',

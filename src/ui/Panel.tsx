@@ -1,18 +1,18 @@
 // The side panel (a bottom sheet on narrow screens): tours, views, brightness, the layers of every scale and the
 // display settings. With 说明 on, every entry shows its explanation; off, only the essentials.
 import { type ReactNode, useEffect, useState } from 'react';
+import { CHAPTERS, SCENES, TOURS } from '../content/scenes';
 import { LAYER_TEXT as CL, OVERLAY_TEXT } from '../content/strings/zh/cosmic';
 import { LAYER_TEXT as GL, METHOD } from '../content/strings/zh/galaxy';
 import { SITE } from '../content/strings/zh/site';
 import { SMALL_GROUPS } from '../content/strings/zh/solar';
 import { HR_AXES, HR_NAMES, MODE_HINT, MODE_NAMES, MODE_TITLES, UI } from '../content/strings/zh/ui';
-import { TOURS, type TourId } from '../content/tours';
 import { BRIGHT_MODES } from '../scales/brightness';
 import { fmtDist } from '../scales/common';
 import { COSMIC_LAYERS, slabThickness } from '../scales/cosmic/cosmic';
 import { GALAXY_LAYER_IDS } from '../scales/galaxy/galaxy';
 import { GROUP_COLORS } from '../scales/solar/smallBodies';
-import { type App, SCALE_NAMES, type ScaleId } from './app';
+import type { App } from './app';
 import { useFrame, useNav, useStore } from './Hud';
 
 type Kind = 'measured' | 'derived' | 'illustrative';
@@ -170,49 +170,55 @@ export default function Panel({ app, onClose, home }: { app: App; onClose: () =>
 
 function ToursSec({ app }: { app: App }) {
   const cap = useStore(app.caption);
+  const T = TOURS.grand;
   return (
     <Sec title={UI.secTours}>
       <div className="tours">
-        {(Object.keys(TOURS) as TourId[]).map((id) => (
-          <button type="button" key={id} className={`tour${cap.tour?.id === id ? ' on' : ''}`} onClick={() => app.tour(id, 0)}>
-            ▶ {TOURS[id].name}
-            <small>{TOURS[id].blurb}</small>
-          </button>
-        ))}
+        <button type="button" className={`tour${cap.tour?.id === 'grand' ? ' on' : ''}`} onClick={() => app.tour('grand', 0)}>
+          ▶ {T.name}
+          <small>{T.blurb}</small>
+        </button>
       </div>
     </Sec>
   );
 }
 
+/** every scene, by chapter; each chapter is also a tour of its own */
 function ViewsSec({ app }: { app: App }) {
   const status = useStore(app.status);
-  const order: ScaleId[] = ['solar', 'neighbourhood', 'galaxy', 'cosmic'];
+  const cap = useStore(app.caption);
   return (
     <Sec title={UI.secViews}>
-      {order.map((sc) => {
-        const vs = app.views.filter((v) => v.scale === sc);
-        if (!vs.length) return null;
-        return (
-          <div key={sc} className="vgroup">
-            <h4>{SCALE_NAMES[sc]}</h4>
-            <div className="views">
-              {vs.map((v) => (
-                <button
-                  type="button"
-                  key={v.id}
-                  className={status.view === v.id ? 'on' : ''}
-                  onClick={() => {
-                    app.endTour();
-                    app.goView(v.id);
-                  }}
-                >
-                  {v.name}
-                </button>
-              ))}
-            </div>
+      {CHAPTERS.map((c) => (
+        <div key={c.id} className="vgroup">
+          <h4>
+            <button
+              type="button"
+              className={`chap${cap.tour?.id === c.id ? ' on' : ''}`}
+              title={UI.playChapter(c.name)}
+              onClick={() => app.tour(c.id, 0)}
+            >
+              ▶ {c.name}
+            </button>
+            <small>{c.blurb}</small>
+          </h4>
+          <div className="views">
+            {SCENES.filter((sc) => sc.chapter === c.id).map((sc) => (
+              <button
+                type="button"
+                key={sc.id}
+                className={status.view === sc.id ? 'on' : ''}
+                onClick={() => {
+                  app.endTour();
+                  app.goScene(sc.id);
+                }}
+              >
+                {sc.title}
+              </button>
+            ))}
           </div>
-        );
-      })}
+        </div>
+      ))}
     </Sec>
   );
 }
@@ -365,6 +371,9 @@ function SolarSec({ app }: { app: App }) {
         <Check on={nb.names} set={(v) => app.neighbourhood.store.set({ names: v })}>
           {UI.starNames}
         </Check>
+        <Check on={nb.illus} set={(v) => app.neighbourhood.store.set({ illus: v })} title={UI.illusTitle}>
+          <Tag k="illustrative" /> {UI.illus}
+        </Check>
       </Sec>
     </>
   );
@@ -457,9 +466,6 @@ function GalaxySec({ app }: { app: App }) {
           );
         })}
       </ul>
-      <Check on={g.sys} set={(v) => app.galaxy.store.set({ sys: v })} title={UI.sysStarsTitle}>
-        {UI.sysStars}
-      </Check>
       <Check on={g.neb} set={(v) => app.galaxy.store.set({ neb: v })}>
         <Tag k="illustrative" /> {UI.neb}
       </Check>
@@ -513,9 +519,6 @@ function CosmicSec({ app }: { app: App }) {
             );
           })}
         </ul>
-        <Check on={c.sys} set={(v) => app.cosmic.store.set({ sys: v })} title={UI.sysGalaxiesTitle}>
-          {UI.sysGalaxies}
-        </Check>
       </Sec>
       <Sec title={UI.secStructure} hint={UI.structureHint}>
         {STRUCT.map(([k, kind]) => (
@@ -546,6 +549,9 @@ function DisplaySec({ app }: { app: App }) {
   );
   return (
     <Sec title={UI.secDisplay}>
+      <Check on={c.sys} set={(v) => app.setSys(v)} title={UI.sysTitle}>
+        {UI.sys}
+      </Check>
       <div className="ctl" title={UI.slabTitle}>
         <span>{UI.slab}</span>
         <div className="seg">

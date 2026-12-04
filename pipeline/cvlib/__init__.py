@@ -59,6 +59,14 @@ def heliocentric_to_frame(ra_deg, dec_deg, dist_pc):
     return out + np.array(SUN_PC)
 
 
+def galactic_to_frame(l_deg, b_deg, dist_pc):
+    """Galactic longitude / latitude + distance (pc) -> position in the common frame (pc), as an (n, 3) array."""
+    l, b = np.radians(l_deg), np.radians(b_deg)
+    d = np.asarray(dist_pc, dtype=float)
+    x, y, z = np.cos(b) * np.cos(l) * d, np.cos(b) * np.sin(l) * d, np.sin(b) * d
+    return np.stack([x, z, -y], axis=1) + np.array(SUN_PC)
+
+
 def quantize(pos, lo=None, hi=None):
     """Positions (n, 3) -> int16 codes inside the bounding box [lo, hi] (code -32767 .. 32767)."""
     pos = np.asarray(pos, dtype=float)

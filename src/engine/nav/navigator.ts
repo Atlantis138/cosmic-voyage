@@ -1,6 +1,7 @@
 // Two ways to move (ported from the Gaia and cosmic-web pages) and camera flights across scales.
 //
 // 沙盘 (orbit): OrbitControls around a centre; double-click picks a new centre at the depth of what is under the cursor.
+//   A vertical drag may carry the camera over the poles (FreeOrbit below).
 // 漫游 (fly): first-person flight without roll; the speed follows the scale of the place (a fraction of the distance to
 //   the nearest landmark per second), so one can drift among planets and still cross the Galaxy in seconds.
 // Flights: the zoom is interpolated in log-distance; when the destination is far compared with both the start and end
@@ -12,6 +13,51 @@ import { D2R } from '../core/units';
 import type { Engine } from '../render/engine';
 
 export type NavMode = 'orbit' | 'fly';
+
+const qP = new Quaternion();
+const vR = new Vector3();
+const vO = new Vector3();
+
+/**
+ * OrbitControls that can pass over the poles. OrbitControls keeps the polar angle between 0 and 180°, so a vertical
+ * drag stops at the pole; here it turns the camera, and its up direction with it, about the camera's horizontal axis.
+ * The horizontal drag still turns about the (now tilted) up direction; a new view sets the up direction again.
+ */
+class FreeOrbit extends OrbitControls {
+  /** told the new up direction after a vertical turn (the navigator keeps OrbitControls' frame in step) */
+  onUp: (up: Vector3) => void = () => {};
+  private pitchV = 0;
+
+  // replaces OrbitControls' own (which changes the clamped polar angle); called by its mouse, touch and keys handlers
+  _rotateUp(angle: number) {
+    this.pitchV += angle;
+  }
+
+  /** turn over the top (angle > 0: the camera rises), at once */
+  pitchBy(angle: number) {
+    this.turn(angle);
+  }
+
+  private turn(a: number) {
+    const cam = this.object;
+    vR.set(1, 0, 0).applyQuaternion(cam.quaternion);
+    qP.setFromAxisAngle(vR, -a);
+    vO.copy(cam.position).sub(this.target).applyQuaternion(qP);
+    cam.position.copy(this.target).add(vO);
+    this.onUp(vO.copy(cam.up).applyQuaternion(qP));
+  }
+
+  update(deltaTime?: number | null): boolean {
+    let moved = false;
+    if (Math.abs(this.pitchV) > 1e-6) {
+      const a = this.enableDamping ? this.pitchV * this.dampingFactor : this.pitchV;
+      this.pitchV -= a;
+      this.turn(a);
+      moved = true;
+    } else this.pitchV = 0;
+    return super.update(deltaTime) || moved;
+  }
+}
 
 export interface ViewSpec {
   /** anchor the target is given relative to ('gc', 'sun', 'earth', ...) */
@@ -77,7 +123,7 @@ function typing(e: KeyboardEvent): boolean {
 }
 
 export class Navigator {
-  readonly controls: OrbitControls;
+  readonly controls: FreeOrbit;
   mode: NavMode = 'orbit';
   yaw = 0;
   pitch = 0;
@@ -114,7 +160,8 @@ export class Navigator {
 
   constructor(readonly engine: Engine) {
     const cam = engine.camera;
-    const c = new OrbitControls(cam, engine.canvas);
+    const c = new FreeOrbit(cam, engine.canvas);
+    c.onUp = (u) => this.setUp(u);
     c.enableDamping = true;
     c.dampingFactor = 0.08;
     c.rotateSpeed = 0.6;
@@ -413,9 +460,12 @@ export class Navigator {
       this.kbOff.applyQuaternion(q);
       this.kbSph.setFromVector3(this.kbOff);
       this.kbSph.theta += x * 1.3 * dt;
-      this.kbSph.phi = Math.min(Math.PI - 0.01, Math.max(0.01, this.kbSph.phi - v * 1.1 * dt));
       this.kbOff.setFromSpherical(this.kbSph).applyQuaternion(q.invert());
       cam.position.copy(c.target).add(this.kbOff);
+      if (v) {
+        cam.lookAt(c.target);
+        c.pitchBy(v * 1.1 * dt);
+      }
     }
     if (z) {
       this.kbOff.copy(cam.position).sub(c.target);

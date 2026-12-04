@@ -650,7 +650,6 @@ export class CosmicModule implements SceneModule {
       cmb: true,
       slab: false,
       exposure: 0,
-      sys: true,
       ...rest,
       ...(thick ? { slabW: thickW(thick) } : {}),
     });

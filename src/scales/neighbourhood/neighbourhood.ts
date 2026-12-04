@@ -7,6 +7,7 @@ import { Store } from '../../engine/core/store';
 import { smoothstep } from '../../engine/core/units';
 import type { Engine, FrameContext, SceneModule } from '../../engine/render/engine';
 import { goTo } from '../common';
+import { Structures } from './structures';
 
 interface Sky {
   constellations: { id: string; name: string; lines: number[][]; label: number[] }[];
@@ -16,11 +17,13 @@ interface Sky {
 export interface NeighbourhoodState {
   lines: boolean;
   names: boolean;
+  /** the illustrative structures (heliosphere, Oort cloud, Local Bubble, Radcliffe Wave) */
+  illus: boolean;
 }
 
 export class NeighbourhoodModule implements SceneModule {
   readonly id = 'neighbourhood';
-  readonly store = new Store<NeighbourhoodState>({ lines: true, names: true });
+  readonly store = new Store<NeighbourhoodState>({ lines: true, names: true, illus: true });
   readonly root = new Group();
   private mat = new LineBasicMaterial({ color: 0x4f78b8, transparent: true, opacity: 0, depthWrite: false });
   private lines: LineSegments | null = null;
@@ -28,6 +31,7 @@ export class NeighbourhoodModule implements SceneModule {
   /** 0..1: is the sky the subject (flying, or looking around among the stars), rather than the solar system? */
   private sky = 0;
   private tmp = new Vector3();
+  readonly structures: Structures;
   ready = false;
 
   constructor(
@@ -35,7 +39,17 @@ export class NeighbourhoodModule implements SceneModule {
     readonly url: string,
   ) {
     engine.scene.add(this.root);
-    this.store.subscribe(() => engine.dirty());
+    const at = new Vector3();
+    this.structures = new Structures(
+      engine,
+      (v) => (out) => engine.anchorLocal('sun', out).add(at.copy(v)),
+      () => true,
+    );
+    this.root.add(this.structures.root);
+    this.store.subscribe(() => {
+      this.structures.setOn(this.store.get().illus);
+      engine.dirty();
+    });
   }
 
   async load() {
@@ -97,6 +111,7 @@ export class NeighbourhoodModule implements SceneModule {
     const o = this.store.get().lines ? 0.42 * this.sky : 0;
     this.mat.opacity = o;
     if (this.lines) this.lines.visible = o > 0.005;
+    this.structures.update(ctx);
     return false;
   }
 }

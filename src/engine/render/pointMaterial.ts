@@ -79,8 +79,10 @@ void main(){
     }
 #ifndef STARS
     // depth cue: galaxies far behind the centre of the view fade, so that a cluster is not drowned by everything
-    // behind it; the floor uFar (from 远处补偿) keeps the distant universe as a faint background
-    aM *= max(1.0 / (1.0 + pow(depth / (uFocus * 1.8), 3.0)), uFar);
+    // behind it; the floor uFar (from 远处补偿) keeps the distant universe as a faint background, itself fading as 1/d^2
+    // beyond 30 view distances: otherwise a survey's whole depth piles up into bright patches of its footprint
+    float fl = uFar * min(1.0, pow(uFocus * 30.0 / depth, 2.0));
+    aM *= max(1.0 / (1.0 + pow(depth / (uFocus * 1.8), 3.0)), fl);
 #endif
   }
 

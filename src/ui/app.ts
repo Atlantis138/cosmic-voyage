@@ -1,16 +1,17 @@
-// The viewer application: one engine, the scale modules, the list of views and the grand tour. The React components
-// (Viewer.tsx) only render panels around it and subscribe to its stores.
+// The viewer application: one engine, the scale modules, the camera views and the scenes (the stops of the tours and
+// the entries of the views list). The React components (Viewer.tsx) only render panels around it and subscribe to its
+// stores.
 import { Vector3 } from 'three';
-import { VIEWS as CV } from '../content/strings/zh/cosmic';
-import { VIEWS as GV } from '../content/strings/zh/galaxy';
-import { VIEWS as SV } from '../content/strings/zh/solar';
-import { TOURS, type TourId, type TourStep } from '../content/tours';
+import { CHAPTERS, SCENE_BY_ID, type Scene, TOURS, type TourId } from '../content/scenes';
+import { LAYER_TEXT as CLT } from '../content/strings/zh/cosmic';
+import { LAYER_TEXT as GLT } from '../content/strings/zh/galaxy';
+import { MODE_NAMES, SCALES, UI } from '../content/strings/zh/ui';
 import { Store } from '../engine/core/store';
 import type { ViewSpec } from '../engine/nav/navigator';
 import { Engine } from '../engine/render/engine';
 import { type BrightMode, type BrightnessState, makeBrightness } from '../scales/brightness';
 import { COSMIC_LAYERS, CosmicModule } from '../scales/cosmic/cosmic';
-import { GALAXY_LAYER_IDS, GalaxyModule } from '../scales/galaxy/galaxy';
+import { GALAXY_LAYER_IDS, GALAXY_LAYERS_ON, GalaxyModule } from '../scales/galaxy/galaxy';
 import { NeighbourhoodModule } from '../scales/neighbourhood/neighbourhood';
 import { SolarModule } from '../scales/solar/solar';
 import { NB_IDS, neighbourhoodViewSpecs, SOLAR_IDS, solarViewSpecs } from '../scales/solar/views';
@@ -22,14 +23,12 @@ export interface ViewerConfig {
 
 export type ScaleId = 'solar' | 'neighbourhood' | 'galaxy' | 'cosmic';
 
+/** a camera view and the base settings of its scale (a scene adds its own on top) */
 export interface AppView {
   id: string;
-  name: string;
   scale: ScaleId;
-  text: string;
   /** fixed, or computed when chosen (the planets move) */
   view: ViewSpec | (() => ViewSpec);
-  /** settings the view needs (brightness, overlays) */
   look?: () => void;
 }
 
@@ -37,20 +36,21 @@ export interface Caption {
   kicker: string;
   title: string;
   text: string;
-  /** a tour step is shown */
+  /** how we know (folded) */
+  more?: string;
+  /** what the picture shows (layers, focus, brightness mode, illustrative overlays) */
+  hint?: string;
+  /** a tour stop is shown */
   tour?: { id: TourId; i: number; n: number };
-  /** a button under the text (see TourStep.fig) */
-  fig?: TourStep['fig'];
-  /** the tour that follows (last step) */
+  /** a button under the text (see Scene.fig) */
+  fig?: Scene['fig'];
+  /** the tour that follows (last stop of a chapter) */
   next?: TourId;
 }
 
-export const SCALE_NAMES: Record<ScaleId, string> = {
-  solar: '太阳系',
-  neighbourhood: '太阳邻域',
-  galaxy: '银河系',
-  cosmic: '宇宙',
-};
+export const SCALE_NAMES: Record<ScaleId, string> = SCALES;
+
+const CHAPTER_NAME = Object.fromEntries(CHAPTERS.map((c) => [c.id, c.name]));
 
 export class App {
   readonly engine: Engine;
@@ -62,6 +62,7 @@ export class App {
   readonly bright: Store<BrightnessState> = makeBrightness();
   readonly views: AppView[] = [];
   readonly caption = new Store<Caption>({ kicker: '', title: '', text: '' });
+  /** view: the scene shown (empty once the reader has moved on) */
   readonly status = new Store<{ loading: boolean; error: string; view: string }>({ loading: true, error: '', view: '' });
 
   constructor(
@@ -74,7 +75,11 @@ export class App {
     const url = (id: string) => (cfg.versions[id] ? `${cfg.base}data/${id}/${cfg.versions[id]}/` : '');
     this.galaxy = new GalaxyModule(
       e,
-      { galaxy: url('gaia-dr4-galaxy'), neighbourhood: url('solar-neighbourhood') || undefined },
+      {
+        galaxy: url('gaia-dr4-galaxy'),
+        neighbourhood: url('solar-neighbourhood') || undefined,
+        clusters: url('open-clusters') || undefined,
+      },
       this.bright,
     );
     this.cosmic = new CosmicModule(e, url('cosmic-web'), this.bright);
@@ -87,32 +92,12 @@ export class App {
     // place the planets for the current time now, so the first view can be framed on them
     this.solar.advance(e.clock);
     // the solar system and the neighbourhood need no catalogue to be shown: their views exist from the start
+    const near = () => this.galaxy.store.set({ method: false, sig: 0, exposure: 0, lumEx: 0, layers: this.galaxyLayers() });
     const sv = solarViewSpecs(this.solar);
-    const solarLook = () => {
-      this.galaxy.store.set({ method: false, sig: 0, exposure: 0, lumEx: 0, layers: this.galaxyLayers() });
-      this.viewMode();
-    };
-    for (const id of SOLAR_IDS)
-      this.views.push({ id, name: SV[id].name, scale: 'solar', text: SV[id].text, view: sv[id], look: solarLook });
+    for (const id of SOLAR_IDS) this.views.push({ id, scale: 'solar', view: sv[id], look: near });
     const nv = neighbourhoodViewSpecs();
-    for (const id of NB_IDS)
-      this.views.push({
-        id,
-        name: SV[id].name,
-        scale: 'neighbourhood',
-        text: SV[id].text,
-        view: nv[id],
-        look: () => {
-          if (id === 'nearby') {
-            this.galaxy.store.set({ method: false, sig: 0, exposure: 0, lumEx: 0, layers: this.galaxyLayers() });
-            this.viewMode();
-          } else {
-            // the 100 pc census alone, in light: the sphere and its contents, without the stars beyond
-            this.galaxy.store.set({ method: false, sig: 0, exposure: 0, lumEx: 2, layers: this.galaxyLayers(['nb']) });
-            this.viewMode('lum');
-          }
-        },
-      });
+    for (const id of NB_IDS) this.views.push({ id, scale: 'neighbourhood', view: nv[id], look: near });
+    e.onFrame((ctx) => this.watch(ctx.s));
   }
 
   private loading: Promise<void> | null = null;
@@ -127,12 +112,12 @@ export class App {
       this.galaxy.load().then(() => {
         for (const v of this.galaxy.views)
           this.views.push({
-            ...v,
+            id: v.id,
+            view: v.view,
             scale: 'galaxy',
-            text: this.scaleText('galaxy', v.id) || GV[v.id].text,
             look: () => {
               this.galaxy.store.set({ method: false, exposure: 0, layers: this.galaxyLayers(), ...GalaxyModule.LOOK[v.id] });
-              this.viewMode();
+              this.showSys(this.sysPref);
             },
           });
       }),
@@ -140,13 +125,13 @@ export class App {
       this.cosmic.load().then(() => {
         for (const v of this.cosmic.views)
           this.views.push({
-            ...v,
+            id: v.id,
+            view: v.view,
             scale: 'cosmic',
-            text: this.scaleText('cosmic', v.id) || CV[v.id].text,
             look: () => {
               this.cosmic.look(v.id);
               this.cosmic.store.set({ layers: this.cosmicLayers() });
-              this.viewMode();
+              this.showSys(CosmicModule.LOOK[v.id]?.sys ?? this.sysPref);
             },
           });
       }),
@@ -156,14 +141,13 @@ export class App {
     this.status.set({ loading: false, error: bad ? String(bad.reason) : '' });
   }
 
-  /** the caption of a view: the text of the step that shows it in its scale's own tour (as on the original pages) */
-  private scaleText(tour: TourId, view: string): string {
-    return TOURS[tour].steps.find((st) => st.view === view)?.text || '';
+  /** galaxy layer switches: the default set, or only the given ones */
+  galaxyLayers(only?: string[]): Record<string, boolean> {
+    return Object.fromEntries(GALAXY_LAYER_IDS.map((id) => [id, only ? only.includes(id) : GALAXY_LAYERS_ON.includes(id)]));
   }
 
-  /** galaxy layer switches: all on, or only the given ones */
-  galaxyLayers(only?: string[]): Record<string, boolean> {
-    return Object.fromEntries(GALAXY_LAYER_IDS.map((id) => [id, !only || only.includes(id)]));
+  private cosmicOn(): string[] {
+    return COSMIC_LAYERS.filter((l) => !l.hidden && !l.off).map((l) => l.id);
   }
 
   /** cosmic layer switches: the default set (CF4 off), or only the given ones */
@@ -171,14 +155,31 @@ export class App {
     return Object.fromEntries(COSMIC_LAYERS.filter((l) => !l.hidden).map((l) => [l.id, only ? only.includes(l.id) : !l.off]));
   }
 
-  /** a brightness mode chosen by a view or a tour step: undone (back to the user's own) by the next view that asks for none */
+  /** the brightness mode the reader chose; a scene may ask for another while it is shown */
   private userMode: BrightMode = 'auto';
-  private viewMode(mode?: BrightMode) {
-    const want = mode ?? this.userMode;
-    if (this.bright.get().mode !== want) this.bright.set({ mode: want });
+
+  /** change the brightness mode; a change of the whole rendering dips the picture to black and back */
+  private applyMode(mode: BrightMode) {
+    if (this.bright.get().mode !== mode) this.engine.dip(() => this.bright.set({ mode }));
   }
 
-  /** the user chose a brightness mode: it stays until a view or a tour step asks for another */
+  /**
+   * Members of a bound system (a cluster of stars or of galaxies, a dwarf galaxy, the Magellanic Clouds) put back at
+   * the system's distance, instead of smeared along the line of sight by their own distance errors or velocities
+   * (the "fingers of God"). One switch for stars and galaxies; a scene may show the raw state for a while.
+   */
+  private sysPref = true;
+  setSys(on: boolean) {
+    this.sysPref = on;
+    this.showSys(on);
+  }
+  /** for the current scene only (the fog scene's comparison button) */
+  showSys(on: boolean) {
+    this.galaxy.store.set({ sys: on });
+    this.cosmic.store.set({ sys: on });
+  }
+
+  /** the user chose a brightness mode: it stays until a scene asks for another */
   setMode(mode: BrightMode) {
     this.userMode = mode;
     this.bright.set({ mode });
@@ -192,70 +193,116 @@ export class App {
     return this.views.find((v) => v.id === id);
   }
 
-  goView(id: string, instant = false) {
-    const v = this.view(id);
-    if (!v) {
-      // not loaded yet: go when it is
-      this.loading?.then(() => this.view(id) && this.goView(id, instant));
-      return;
-    }
-    this.show(v, instant);
+  /** the scene shown and the view scale it was framed at (once the camera arrived) */
+  private cur: { scene: Scene; s0: number } | null = null;
+
+  /** show a scene on its own (not as a tour stop) */
+  goScene(id: string, instant = false) {
+    const sc = SCENE_BY_ID[id];
+    if (!sc) return;
     this.caption.set({
-      kicker: SCALE_NAMES[v.scale],
-      title: v.name,
-      text: v.text,
+      kicker: CHAPTER_NAME[sc.chapter],
+      title: sc.title,
+      text: sc.text,
+      more: sc.more,
+      hint: this.hint(sc),
       tour: undefined,
-      fig: v.id === 'fog' ? 'fog' : undefined,
+      fig: sc.fig,
       next: undefined,
     });
+    this.show(sc, instant);
+    if (!instant) history.replaceState(null, '', `#${sc.id}`);
   }
 
-  private show(v: AppView, instant: boolean, step?: TourStep) {
-    v.look?.();
-    if (step) {
-      if (step.layers) {
-        if (v.scale === 'cosmic') this.cosmic.store.set({ layers: this.cosmicLayers(step.layers) });
-        else this.galaxy.store.set({ layers: this.galaxyLayers(step.layers) });
+  /** apply a scene's settings and fly to its view (when its catalogue is in) */
+  private show(sc: Scene, instant: boolean) {
+    const go = () => {
+      const v = this.view(sc.view ?? sc.id);
+      if (!v) return false;
+      v.look?.();
+      const g = sc.galaxy ?? {};
+      this.galaxy.store.set({ focus: sc.focus ?? [], model: false, neb: true, ...g });
+      const only = sc.layers ?? (sc.extra && [...(v.scale === 'cosmic' ? this.cosmicOn() : GALAXY_LAYERS_ON), ...sc.extra]);
+      if (only) {
+        if (v.scale === 'cosmic') this.cosmic.store.set({ layers: this.cosmicLayers(only) });
+        else this.galaxy.store.set({ layers: this.galaxyLayers(only) });
       }
-      if (step.mode) this.viewMode(step.mode);
-    }
-    this.engine.nav.goView(typeof v.view === 'function' ? v.view() : v.view, instant);
-    this.status.set({ view: v.id });
-    if (!instant) history.replaceState(null, '', `#${v.id}`);
+      if (sc.illus) this.neighbourhood.store.set({ illus: true });
+      this.applyMode(sc.mode ?? this.userMode);
+      this.cur = { scene: sc, s0: 0 };
+      this.status.set({ view: sc.id });
+      const cur = this.cur;
+      this.engine.nav.goView(typeof v.view === 'function' ? v.view() : v.view, instant, () => {
+        if (this.cur === cur) cur.s0 = this.engine.nav.scale();
+      });
+      if (instant) cur.s0 = this.engine.nav.scale();
+      return true;
+    };
+    this.pending = sc.id;
+    if (!go()) this.loading?.then(() => this.pending === sc.id && go());
+  }
+  private pending = '';
+
+  /** one line on what the picture shows, from the scene's settings */
+  private hint(sc: Scene): string {
+    const name = (id: string) => GLT[id]?.name || CLT[id]?.name || id;
+    const out: string[] = [];
+    if (sc.layers) out.push(UI.hintOnly(sc.layers.map(name).join('、')));
+    if (sc.extra) out.push(UI.hintExtra(sc.extra.map(name).join('、')));
+    if (sc.focus) out.push(UI.hintFocus(sc.focus.map(name).join('、')));
+    if (sc.galaxy?.model) out.push(UI.hintModel);
+    if (sc.illus) out.push(UI.hintIllus);
+    if (sc.mode) out.push(UI.hintMode(MODE_NAMES[sc.mode]));
+    return out.join(' · ');
   }
 
-  /** a tour: step i (out of range leaves the tour) */
+  /**
+   * Once the reader has zoomed well away from a scene (outside a tour), its special settings (only some layers, a
+   * focus, a brightness mode, the arm model) no longer describe the picture: back to the defaults.
+   */
+  private watch(s: number) {
+    const c = this.cur;
+    if (!c || !c.s0 || this.caption.get().tour || this.engine.nav.flying) return;
+    if (Math.abs(Math.log10(s / c.s0)) < 1.3) return;
+    this.cur = null;
+    this.status.set({ view: '' });
+    this.caption.set({ hint: '' });
+    const sc = c.scene;
+    if (!(sc.layers || sc.extra || sc.focus || sc.mode || sc.galaxy)) return;
+    this.galaxy.store.set({ layers: this.galaxyLayers(), focus: [], model: false, sig: 0, lumEx: 0 });
+    this.cosmic.store.set({ layers: this.cosmicLayers() });
+    this.applyMode(this.userMode);
+  }
+
+  /** a tour: stop i (out of range leaves the tour) */
   tour(id: TourId, i: number) {
     const T = TOURS[id];
-    if (i < 0 || i >= T.steps.length) {
+    if (i < 0 || i >= T.scenes.length) {
       this.endTour();
       return;
     }
-    const st = T.steps[i];
-    const go = () => {
-      const v = this.view(st.view);
-      if (v) this.show(v, false, st);
-      return !!v;
-    };
-    if (!go()) this.loading?.then(() => this.caption.get().tour?.i === i && this.caption.get().tour?.id === id && go());
-    history.replaceState(null, '', id === 'grand' ? `#tour-${i + 1}` : `#tour-${id}-${i + 1}`);
+    const sc = SCENE_BY_ID[T.scenes[i]];
+    const last = i + 1 === T.scenes.length;
+    const ch = CHAPTERS.findIndex((c) => c.id === id);
     this.caption.set({
-      kicker: `${T.name} ${i + 1} / ${T.steps.length}${st.rung ? ` · ${st.rung}` : ''}`,
-      title: st.title,
-      text: st.text,
-      tour: { id, i, n: T.steps.length },
-      fig: st.fig,
-      next: st.next,
+      kicker: `${T.name} ${i + 1} / ${T.scenes.length}${id === 'grand' ? ` · ${CHAPTER_NAME[sc.chapter]}` : ''}`,
+      title: sc.title,
+      text: sc.text,
+      more: sc.more,
+      hint: this.hint(sc),
+      tour: { id, i, n: T.scenes.length },
+      fig: sc.fig,
+      next: last && ch >= 0 && ch + 1 < CHAPTERS.length ? CHAPTERS[ch + 1].id : undefined,
     });
+    this.show(sc, false);
+    history.replaceState(null, '', id === 'grand' ? `#tour-${i + 1}` : `#tour-${id}-${i + 1}`);
   }
 
-  /** leave a tour: every layer back on, the brightness mode back to the user's */
+  /** leave a tour: the scene stays, as if chosen on its own */
   endTour() {
     if (!this.caption.get().tour) return;
-    this.caption.set({ tour: undefined, next: undefined });
-    this.galaxy.store.set({ layers: this.galaxyLayers() });
-    this.cosmic.store.set({ layers: this.cosmicLayers() });
-    this.viewMode();
+    const c = this.caption.get();
+    this.caption.set({ tour: undefined, next: undefined, kicker: this.cur ? CHAPTER_NAME[this.cur.scene.chapter] : c.kicker });
   }
 
   /** the centre of the current scale (the Sun, the Galactic centre) back to the middle, keeping distance and direction */

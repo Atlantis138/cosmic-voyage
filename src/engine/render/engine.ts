@@ -178,15 +178,15 @@ export class Engine {
       new Mesh(
         new PlaneGeometry(2, 2),
         new ShaderMaterial({
-          uniforms: { tSrc: { value: this.rt.texture } },
+          uniforms: { tSrc: { value: this.rt.texture }, uGain: { value: 1 } },
           depthTest: false,
           depthWrite: false,
           vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
           fragmentShader: /* glsl */ `
-            uniform sampler2D tSrc; varying vec2 vUv;
+            uniform sampler2D tSrc; uniform float uGain; varying vec2 vUv;
             void main(){
               // additive light can overflow half floats (inf): clamp, and treat anything not a number as black
-              vec3 c = min(texture2D(tSrc, vUv).rgb, vec3(6e4));
+              vec3 c = min(texture2D(tSrc, vUv).rgb, vec3(6e4)) * uGain;
               if (c.r != c.r || c.g != c.g || c.b != c.b) c = vec3(0.0);
               float l = max(max(c.r, c.g), c.b);
               // asinh stretch: linear for faint light, logarithmic for bright, hue preserved, saturated cores whiten
@@ -200,6 +200,41 @@ export class Engine {
         }),
       ),
     );
+  }
+
+  private dipT = -1;
+  private dipFn: (() => void) | null = null;
+  private static DIP_MS = 420;
+
+  /**
+   * Dip the picture to near black and back, calling `apply` at the bottom: a change of the whole rendering (another
+   * brightness mode) then reads as a cut, not as a jump. Without the post pass, `apply` runs at once.
+   */
+  dip(apply: () => void) {
+    if (!this.post) {
+      apply();
+      return;
+    }
+    this.dipFn?.();
+    this.dipFn = apply;
+    this.dipT = performance.now();
+    this.dirty();
+  }
+
+  private dipGain(now: number): number {
+    if (this.dipT < 0) return 1;
+    const t = (now - this.dipT) / Engine.DIP_MS;
+    if (t >= 0.5 && this.dipFn) {
+      const f = this.dipFn;
+      this.dipFn = null;
+      f();
+    }
+    if (t >= 1) {
+      this.dipT = -1;
+      return 1;
+    }
+    this.needs = true;
+    return 0.08 + 0.92 * Math.abs(1 - 2 * t) ** 1.5;
   }
 
   add(m: SceneModule) {
@@ -344,6 +379,7 @@ export class Engine {
     const cam = this.camera as DepthCamera;
     cam.far = FAR * cam.k;
     if (this.rt && this.post) {
+      ((this.post.children[0] as Mesh).material as ShaderMaterial).uniforms.uGain.value = this.dipGain(now);
       r.setRenderTarget(this.rt);
       r.setClearColor(new Color(0, 0, 0), 1);
       r.clear();

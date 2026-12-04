@@ -7,6 +7,7 @@ import {
   AdditiveBlending,
   BufferGeometry,
   CanvasTexture,
+  DoubleSide,
   Group,
   Line,
   LineBasicMaterial,
@@ -40,14 +41,21 @@ export interface GalaxyState {
   model: boolean;
   neb: boolean;
   layers: Record<string, boolean>;
+  /** layers a scene is about: the other visible layers are dimmed to FOCUS_DIM (empty: none dimmed) */
+  focus: string[];
   budget: number;
 }
+
+/** brightness of the layers outside a scene's focus */
+const FOCUS_DIM = 0.03;
 
 interface GLayer extends LayerSpec {
   maxPx: number;
   minPx?: number;
   tracer?: number;
   emph?: number;
+  /** off unless a scene or the user turns it on */
+  off?: boolean;
 }
 
 // sizes: world size of a point (pc); share: budget share; tracer: exponent of the significance gain
@@ -63,7 +71,11 @@ const LAYERS: GLayer[] = [
   { id: 'rr', size: 60, maxPx: 5, minPx: 1.6, share: 3, tracer: 1 },
   { id: 'gc', size: 12, maxPx: 5, minPx: 3, share: 2, tracer: 0.8, emph: 5 },
   { id: 'mc', size: 50, maxPx: 4.5, share: 2 },
+  // star clusters (open-clusters dataset): one point per cluster, young and old
+  { id: 'ocy', size: 8, maxPx: 7, minPx: 3, full: true, tracer: 0.6, emph: 0.004, off: true },
+  { id: 'oco', size: 8, maxPx: 6, minPx: 2.5, full: true, tracer: 0.6, emph: 0.004, off: true },
 ];
+const OC = ['ocy', 'oco'];
 const BY_ID: Record<string, GLayer> = Object.fromEntries(LAYERS.map((l) => [l.id, l]));
 /** ordinary stars: replaced by the 100 pc census inside its sphere */
 const POPS = ['ob', 'ms', 'md', 'gi', 'wd'];
@@ -128,6 +140,7 @@ export class GalaxyModule implements SceneModule {
   readonly root = new Group();
   readonly ds: PointDataset;
   readonly nb: PointDataset | null;
+  readonly oc: PointDataset | null;
   ready = false;
   /** 0..1: how much of the Galaxy is drawn (fades out on intergalactic scales) */
   fade = 1;
@@ -148,7 +161,7 @@ export class GalaxyModule implements SceneModule {
 
   constructor(
     readonly engine: Engine,
-    urls: { galaxy: string; neighbourhood?: string },
+    urls: { galaxy: string; neighbourhood?: string; clusters?: string },
     readonly bright: Store<BrightnessState>,
   ) {
     const mobile = engine.isMobile;
@@ -163,6 +176,7 @@ export class GalaxyModule implements SceneModule {
       model: false,
       neb: true,
       layers: Object.fromEntries(LAYERS.map((l) => [l.id, true])),
+      focus: [],
       budget: mobile ? 800_000 : 1_600_000,
     });
     const ramp = RAMP();
@@ -175,10 +189,16 @@ export class GalaxyModule implements SceneModule {
       partSize: (_l: LayerSpec, p: PartManifest) => (p.weight > 100 ? 2.2 : 1),
       onChange: () => engine.dirty(),
     };
-    this.ds = new PointDataset({ ...common, url: urls.galaxy, layers: LAYERS.filter((l) => l.id !== 'nb') });
+    this.ds = new PointDataset({
+      ...common,
+      url: urls.galaxy,
+      layers: LAYERS.filter((l) => l.id !== 'nb' && !OC.includes(l.id)),
+    });
     this.nb = urls.neighbourhood ? new PointDataset({ ...common, url: urls.neighbourhood, layers: [BY_ID.nb] }) : null;
+    this.oc = urls.clusters ? new PointDataset({ ...common, url: urls.clusters, layers: OC.map((id) => BY_ID[id]) }) : null;
     this.root.add(this.ds.root);
     if (this.nb) this.root.add(this.nb.root);
+    if (this.oc) this.root.add(this.oc.root);
     this.root.add(this.ringGroup, this.nebGroup);
     this.nebGroup.renderOrder = -1;
     engine.world.add(this.root);
@@ -194,11 +214,15 @@ export class GalaxyModule implements SceneModule {
   }
 
   get datasets(): PointDataset[] {
-    return this.nb ? [this.ds, this.nb] : [this.ds];
+    return [this.ds, this.nb, this.oc].filter((d): d is PointDataset => !!d);
   }
 
   async load() {
-    const [M] = await Promise.all([this.ds.load(), this.nb?.load().catch((e) => console.error('neighbourhood', e))]);
+    const [M] = await Promise.all([
+      this.ds.load(),
+      this.nb?.load().catch((e) => console.error('neighbourhood', e)),
+      this.oc?.load().catch((e) => console.error('clusters', e)),
+    ]);
     this.extras = M.extras as unknown as GalaxyExtras;
     // reference luminosity: mean light per star of the ordinary-star layers, so both weightings start at a similar exposure
     let sw = 0;
@@ -355,6 +379,8 @@ export class GalaxyModule implements SceneModule {
         blending: AdditiveBlending,
         depthWrite: false,
         depthTest: false,
+        // seen from below the disc too
+        side: DoubleSide,
       }),
     );
     mesh.rotation.x = -Math.PI / 2;
@@ -477,7 +503,18 @@ export class GalaxyModule implements SceneModule {
     add(PLACE_NAMES.carina, E.places.carina, '', 0, 14000, 800);
     add(PLACE_NAMES.cygnus, E.places.cygnus, '', 0, 14000, 800);
     add(PLACE_NAMES.scocen, E.places.scocen, '', 0, 4000, 300);
-    for (const g of E.gc_catalogue) if (GC_NAMES[g[0]]) add(GC_NAMES[g[0]], [g[1], g[2], g[3]], '', 3000, 75000, 250);
+    for (const g of E.gc_catalogue)
+      if (GC_NAMES[g[0]]) {
+        const p = new Vector3(g[1], g[2], g[3]);
+        // only with the cluster members shown
+        L.add({
+          text: GC_NAMES[g[0]],
+          kind: '',
+          pos: absPos(e, p),
+          rule: (ctx, d) => this.store.get().layers.gc !== false && scaleRule(3000, 75000)(ctx, d),
+          go: () => goTo(e, () => e.toLocal(p), 250),
+        });
+      }
     if (E.places.pleiades) {
       const p = new Vector3(...(E.places.pleiades as [number, number, number]));
       L.add({
@@ -582,7 +619,8 @@ export class GalaxyModule implements SceneModule {
         const L = P.layer.spec as GLayer;
         const u = P.mat.uniforms;
         const pp = P.perPoint();
-        const fade = this.fade * P.layer.fade * (hdr ? 1 : 0.3);
+        const dim = st.focus.length && !st.focus.includes(L.id) ? FOCUS_DIM : 1;
+        const fade = this.fade * P.layer.fade * (hdr ? 1 : 0.3) * dim;
         // records per drawn point (the budget may draw a subsample)
         const rpd = P.m.count / Math.max(1, P.drawn || P.m.count);
         u.uK.value = dens
@@ -631,7 +669,7 @@ export class GalaxyModule implements SceneModule {
     const w = eyeWeight(this.bright.get().mode, s);
     this.eyeW = w;
     const dk = this.bright.get().mode === 'dens' ? Math.round(Math.log2(s) * 4) : 0;
-    const key = `${changed}|${dk}|${fade.toFixed(3)}|${this.engine.camera.fov.toFixed(1)}|${ctx.pxScale.toFixed(0)}|${this.ds.parts.map((P) => P.drawn).join()}|${this.nb?.parts.map((P) => P.drawn).join()}`;
+    const key = `${changed}|${dk}|${fade.toFixed(3)}|${this.engine.camera.fov.toFixed(1)}|${ctx.pxScale.toFixed(0)}|${this.ds.parts.map((P) => P.drawn).join()}|${this.nb?.parts.map((P) => P.drawn).join()}|${this.oc?.parts.map((P) => P.drawn).join()}`;
     if (key !== this.gainsKey) {
       this.gainsKey = key;
       this.applyGains(ctx);
@@ -693,7 +731,7 @@ export class GalaxyModule implements SceneModule {
   }
 
   get busy(): boolean {
-    return this.ds.busy || !!this.nb?.busy;
+    return this.datasets.some((d) => d.busy);
   }
 
   /** stars drawn / in all (visible layers) */
@@ -713,3 +751,5 @@ export class GalaxyModule implements SceneModule {
 }
 
 export const GALAXY_LAYER_IDS = LAYERS.map((l) => l.id);
+/** layers shown by default (the rest only when a scene or the user turns them on) */
+export const GALAXY_LAYERS_ON = LAYERS.filter((l) => !l.off).map((l) => l.id);

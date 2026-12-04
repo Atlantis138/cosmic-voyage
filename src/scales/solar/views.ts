@@ -65,6 +65,10 @@ export function solarViewSpecs(solar: SolarModule): Record<string, () => ViewSpe
     },
     outer: () => sunView(75 * AU, earthLon() - 70, 42),
     kuiper: () => sunView(190 * AU, earthLon() - 70, 32),
+    // the heliosphere seen from the side of its nose (the interstellar wind comes from ecliptic longitude ~255)
+    helio: () => sunView(720 * AU, 345, 28),
+    hills: () => sunView(45000 * AU, 300, 35),
+    oort: () => sunView(1.5, 300, 30),
     sky: () => {
       // from beside the Earth, looking along the Milky Way into the night side: towards Sagittarius (the Galactic
       // centre, +x from the Sun) when the Sun is on the other side, else towards the anticentre (Orion, Taurus)
@@ -91,9 +95,14 @@ export function neighbourhoodViewSpecs(): Record<string, () => ViewSpec> {
   };
   return {
     nearby: () => ({ anchor: 'sun', target: [0, 0, 0], cam: sph(14, 62, 205) }),
-    nb100: () => ({ anchor: 'sun', target: [0, 0, 0], cam: sph(270, 58, 205) }),
+    nb100: () => ({ anchor: 'sun', target: [0, 0, 0], cam: sph(560, 58, 205) }),
+    // the Sun and alpha Centauri (l 316, 1.34 pc) side by side
+    alphacen: () => ({ anchor: 'sun', target: [0.48, 0, 0.46], cam: sph(3.2, 62, 140) }),
+    bubble: () => ({ anchor: 'sun', target: [0, 0, 0], cam: sph(1050, 72, 215) }),
+    // the Radcliffe Wave runs from Canis Major to Cygnus: seen across its course, a little above the disc
+    wave: () => ({ anchor: 'sun', target: [-290, -20, -290], cam: sph(3100, 74, 206) }),
   };
 }
 
-export const SOLAR_IDS = ['earth', 'moonsys', 'inner', 'jupiter', 'saturn', 'outer', 'kuiper', 'sky'];
-export const NB_IDS = ['nearby', 'nb100'];
+export const SOLAR_IDS = ['earth', 'moonsys', 'inner', 'jupiter', 'saturn', 'outer', 'kuiper', 'helio', 'hills', 'oort', 'sky'];
+export const NB_IDS = ['alphacen', 'nearby', 'nb100', 'bubble', 'wave'];

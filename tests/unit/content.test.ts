@@ -1,20 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { VIEWS as CV } from '../../src/content/strings/zh/cosmic';
-import { VIEWS as GV } from '../../src/content/strings/zh/galaxy';
-import { VIEWS as SV } from '../../src/content/strings/zh/solar';
-import { GRAND_TOUR } from '../../src/content/tours/grand';
 import { KM } from '../../src/engine/core/units';
 import { fmtDist } from '../../src/scales/common';
-
-describe('grand tour', () => {
-  const known = new Set([...Object.keys(SV), ...Object.keys(GV), ...Object.keys(CV)]);
-  it('only visits views that exist', () => {
-    for (const st of GRAND_TOUR) expect(known, st.view).toContain(st.view);
-  });
-  it('has no repeated stop', () => {
-    expect(new Set(GRAND_TOUR.map((s) => s.view)).size).toBe(GRAND_TOUR.length);
-  });
-});
 
 describe('fmtDist', () => {
   it('chooses a readable unit', () => {

@@ -7,10 +7,10 @@ const articles = (await getCollection('articles')).sort((a, b) => a.data.order -
 const slug = (id: string) => id.replace(/^\d+-/, '');
 ---
 
-<Site title="认知之路">
-  <div class="kicker">认知之路</div>
+<Site title="我们怎么知道">
+  <div class="kicker">我们怎么知道</div>
   <h1>人类怎样量出宇宙的大小</h1>
-  <p class="lead">我们从未离开过太阳系，却知道最远的星系在几百亿光年外。这组短文沿着“宇宙距离阶梯”讲述每一级是怎样测出来的，每篇都可以在漫游器里打开对应的视角。</p>
+  <p class="lead">我们从未离开过太阳系，却知道最远的星系在几百亿光年外。漫游讲的是每个尺度上有什么；这组短文讲我们是怎么知道的：沿着“宇宙距离阶梯”，一级一级讲每种测距方法，每篇都可以在漫游器里打开对应的场景。</p>
   <ol class="ladder">
     {
       articles.map((a) => (

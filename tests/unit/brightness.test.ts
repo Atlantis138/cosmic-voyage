@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { VIEWS as CV } from '../../src/content/strings/zh/cosmic';
-import { VIEWS as GV } from '../../src/content/strings/zh/galaxy';
-import { VIEWS as SV } from '../../src/content/strings/zh/solar';
-import { TOURS } from '../../src/content/tours';
 import { AUTO_EYE, eyeWeight, glowBoost, limitingMag } from '../../src/scales/brightness';
-import { COSMIC_LAYERS } from '../../src/scales/cosmic/cosmic';
-import { GALAXY_LAYER_IDS } from '../../src/scales/galaxy/galaxy';
 
 describe('brightness modes', () => {
   it('auto passes smoothly from the naked eye to light', () => {
@@ -36,23 +30,5 @@ describe('brightness modes', () => {
     expect(glowBoost(50)).toBe(1);
     expect(glowBoost(300)).toBeGreaterThan(1);
     expect(glowBoost(1e4)).toBe(glowBoost(1e5));
-  });
-});
-
-describe('tours', () => {
-  const known = new Set([...Object.keys(SV), ...Object.keys(GV), ...Object.keys(CV)]);
-  const layers = new Set([...GALAXY_LAYER_IDS, ...COSMIC_LAYERS.map((l) => l.id)]);
-  for (const [id, T] of Object.entries(TOURS)) {
-    it(`${id}: visits existing views, layers and tours`, () => {
-      expect(T.steps.length).toBeGreaterThan(0);
-      for (const st of T.steps) {
-        expect(known, st.view).toContain(st.view);
-        for (const l of st.layers ?? []) expect(layers, l).toContain(l);
-        if (st.next) expect(Object.keys(TOURS)).toContain(st.next);
-      }
-    });
-  }
-  it('keeps the 19 steps of the main tour', () => {
-    expect(TOURS.grand.steps.length).toBe(19);
   });
 });

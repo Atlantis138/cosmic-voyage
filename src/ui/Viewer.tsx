@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { TOURS, type TourId } from '../content/tours';
+import { SCENE_BY_ID, TOURS, type TourId } from '../content/scenes';
 import { App, type ViewerConfig } from './app';
 import Hud from './Hud';
 
@@ -19,26 +19,25 @@ export default function Viewer(props: ViewerConfig) {
     window.cv = a;
     a.start();
     setApp(a);
-    // deep links: #<view id>, #tour-<n> (the grand tour) or #tour-<galaxy|cosmic>-<n>. The solar views exist at once;
-    // the others once their catalogue is in: start at the Earth and fly there when it is.
+    // deep links: #<scene id>, #tour-<n> (the main tour) or #tour-<chapter>-<n>. The solar-system and neighbourhood
+    // scenes can be shown at once; the others once their catalogue is in: start at the Earth and fly there when it is.
     const route = (first: boolean) => {
       const h = decodeURIComponent(location.hash.slice(1));
-      const m = /^tour-(?:(galaxy|cosmic)-)?(\d+)$/.exec(h);
-      const tid = (m?.[1] || 'grand') as TourId;
-      const ti = m ? Math.min(Math.max(1, +m[2]), TOURS[tid].steps.length) - 1 : -1;
-      const want = m ? TOURS[tid].steps[ti]?.view : h;
-      const go = (instant: boolean) => (m ? a.tour(tid, ti) : a.goView(want, instant));
+      const m = /^tour-(?:([a-z]+)-)?(\d+)$/.exec(h);
+      const tid = (m?.[1] && m[1] in TOURS ? m[1] : 'grand') as TourId;
+      const ti = m ? Math.min(Math.max(1, +m[2]), TOURS[tid].scenes.length) - 1 : -1;
+      const want = m ? TOURS[tid].scenes[ti] : SCENE_BY_ID[h] ? h : '';
+      const ready = () => !!want && !!a.view(SCENE_BY_ID[want].view ?? want);
       if (!first) {
         // a link pasted or edited while the page is open (the app's own updates use replaceState: no event)
-        if (m || a.view(want)) go(false);
+        if (m) a.tour(tid, ti);
+        else if (want) a.goScene(want);
         return;
       }
-      if (want && a.view(want)) go(true);
-      else a.goView('earth', true);
-      a.load().then(() => {
-        if (want && !a.view(want)) return;
-        if (want && a.status.get().view !== want) go(false);
-      });
+      a.load();
+      if (!ready()) a.goScene('earth', true);
+      if (m) a.tour(tid, ti);
+      else if (want) a.goScene(want, ready());
     };
     route(true);
     const onHash = () => route(false);
