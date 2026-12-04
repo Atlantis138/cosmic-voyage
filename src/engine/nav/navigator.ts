@@ -656,7 +656,12 @@ export class Navigator {
       const t = dr.t0;
       const now = performance.now();
       if (now - t.s < 300 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) {
-        if (dr.tap && now - dr.tap.s < 350 && Math.hypot(e.clientX - dr.tap.x, e.clientY - dr.tap.y) < 40) {
+        if (
+          dr.tap &&
+          now - dr.tap.s < 350 &&
+          Math.hypot(e.clientX - dr.tap.x, e.clientY - dr.tap.y) < 40 &&
+          now - this.engine.labels.lastGo > 800
+        ) {
           dr.tap = null;
           dr.lastDbl = now;
           this.focusAt(e.clientX, e.clientY);
@@ -672,7 +677,8 @@ export class Navigator {
   };
 
   private dbl = (e: MouseEvent) => {
-    if (performance.now() - (this.drag.lastDbl || 0) > 800) this.focusAt(e.clientX, e.clientY);
+    const now = performance.now();
+    if (now - (this.drag.lastDbl || 0) > 800 && now - this.engine.labels.lastGo > 800) this.focusAt(e.clientX, e.clientY);
   };
 
   private wheel = (e: WheelEvent) => {

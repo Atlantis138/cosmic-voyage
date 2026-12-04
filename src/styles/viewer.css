@@ -89,8 +89,8 @@ body {
   background: currentColor;
   opacity: 0.7;
 }
-.lb.go {
-  cursor: pointer;
+.lb.go.hover {
+  color: #fff;
 }
 .lb.go::before {
   left: -3px;
