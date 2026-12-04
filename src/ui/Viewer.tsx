@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { GRAND_TOUR } from '../content/tours/grand';
+import { TOURS, type TourId } from '../content/tours';
 import { App, type ViewerConfig } from './app';
 import Hud from './Hud';
 
@@ -19,27 +19,48 @@ export default function Viewer(props: ViewerConfig) {
     window.cv = a;
     a.start();
     setApp(a);
-    // deep links: #<view id> or #tour-<n>. The solar views exist at once; the others once their catalogue is in:
-    // start at the Earth and fly there when it is.
-    const h = decodeURIComponent(location.hash.slice(1));
-    const m = /^tour-(\d+)$/.exec(h);
-    const step = m ? GRAND_TOUR[+m[1] - 1] : undefined;
-    const want = step ? step.view : h;
-    const go = (instant: boolean) => (step ? a.tour(+m![1] - 1) : a.goView(want, instant));
-    if (want && a.view(want)) go(true);
-    else a.goView('earth', true);
-    a.load().then(() => {
-      if (want && !a.view(want)) return;
-      if (want && a.status.get().view !== want) go(false);
-    });
+    // deep links: #<view id>, #tour-<n> (the grand tour) or #tour-<galaxy|cosmic>-<n>. The solar views exist at once;
+    // the others once their catalogue is in: start at the Earth and fly there when it is.
+    const route = (first: boolean) => {
+      const h = decodeURIComponent(location.hash.slice(1));
+      const m = /^tour-(?:(galaxy|cosmic)-)?(\d+)$/.exec(h);
+      const tid = (m?.[1] || 'grand') as TourId;
+      const ti = m ? Math.min(Math.max(1, +m[2]), TOURS[tid].steps.length) - 1 : -1;
+      const want = m ? TOURS[tid].steps[ti]?.view : h;
+      const go = (instant: boolean) => (m ? a.tour(tid, ti) : a.goView(want, instant));
+      if (!first) {
+        // a link pasted or edited while the page is open (the app's own updates use replaceState: no event)
+        if (m || a.view(want)) go(false);
+        return;
+      }
+      if (want && a.view(want)) go(true);
+      else a.goView('earth', true);
+      a.load().then(() => {
+        if (want && !a.view(want)) return;
+        if (want && a.status.get().view !== want) go(false);
+      });
+    };
+    route(true);
+    const onHash = () => route(false);
+    addEventListener('hashchange', onHash);
     const key = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.code !== 'KeyF' || e.metaKey || e.ctrlKey || e.altKey || t.closest('input,textarea,select')) return;
-      a.engine.nav.setMode(a.engine.nav.mode === 'fly' ? 'orbit' : 'fly');
+      if (e.metaKey || e.ctrlKey || e.altKey || t.closest('input,textarea,select')) return;
+      const nav = a.engine.nav;
+      const tour = a.caption.get().tour;
+      if (e.code === 'KeyF') nav.setMode(nav.mode === 'fly' ? 'orbit' : 'fly');
+      else if (e.code === 'Space' && nav.mode === 'orbit' && !t.closest('button')) {
+        e.preventDefault();
+        nav.setSpin(!nav.spin);
+      } else if (tour && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+        const i = tour.i + (e.code === 'BracketLeft' ? -1 : 1);
+        if (i >= 0 && i < tour.n) a.tour(tour.id, i);
+      } else if (e.code === 'Escape' && tour) a.endTour();
     };
     addEventListener('keydown', key);
     return () => {
       removeEventListener('keydown', key);
+      removeEventListener('hashchange', onHash);
       a.engine.stop();
     };
   }, [props]);

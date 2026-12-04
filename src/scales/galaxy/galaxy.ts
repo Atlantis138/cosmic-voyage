@@ -1,15 +1,12 @@
 // The Milky Way as Gaia DR4 sees it (ported from my-pages/gaia-dr4/galaxy3d), plus the complete census of the 100 pc
 // around the Sun. Positions are absolute Galactocentric parsecs inside the engine's `world` group.
 //
-// Brightness modes: 光度 (each point = stars it stands for x luminosity, dimming as 1/d^2), 星数 (stars only), and 肉眼
-// (apparent magnitude seen from the camera, as the eye or a photograph sees the sky). In the default automatic mode the
-// naked-eye rendering is used close to the Sun, where single stars matter, and the light / structure view further out;
-// the limiting magnitude grows with the scale of the view, like an exposure.
+// Brightness: the shared modes of scales/brightness.ts (肉眼, 光度, 密度, and 自动 blending the eye near the Sun into light
+// further out); the settings here (exposure, emphasis of the tracers, colours) are the stars' own.
 import {
   AdditiveBlending,
   BufferGeometry,
   CanvasTexture,
-  Color,
   Group,
   Line,
   LineBasicMaterial,
@@ -24,19 +21,19 @@ import {
 import { ARM_NAMES, DWARF_NAMES, GC_NAMES, METHOD, PLACE_NAMES, VIEWS } from '../../content/strings/zh/galaxy';
 import { Store } from '../../engine/core/store';
 import { D2R, SUN_POSITION, smoothstep } from '../../engine/core/units';
-import { type LayerSpec, type PartManifest, PointDataset, type PointPart } from '../../engine/data/pointCloud';
+import { type LayerSpec, type PartManifest, PointDataset } from '../../engine/data/pointCloud';
 import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
-import { rampTexture } from '../../engine/render/ramps';
+import { rampTexture, rawColor } from '../../engine/render/ramps';
+import { type BrightnessState, eyeWeight, glowBoost, limitingMag } from '../brightness';
 import { absPos, goTo, type NamedView, sph } from '../common';
 
-export type Brightness = 'auto' | 'eye' | 'lum' | 'count';
-
 export interface GalaxyState {
-  bright: Brightness;
   /** significance 0..1: tracers boosted 1000^sig, ordinary stars dimmed */
   sig: number;
   method: boolean;
   exposure: number;
+  /** exposure of the light map set by the view (its calibration for that view; the slider adds to it) */
+  lumEx: number;
   sharp: number;
   sys: boolean;
   rings: boolean;
@@ -106,10 +103,13 @@ const armXZ = (a: Arm, b: number): [number, number] => {
   return [-R * Math.cos(b * D2R), -R * Math.sin(b * D2R)];
 };
 
+// gains: light (per star x luminosity), naked eye, density (per catalogue record: ordinary stars, sparse tracers)
 const K0 = 9e-4;
 const KE = 0.05;
-const MAP_TR = 0.2;
-const MAP_ORD = 0.002;
+/** the naked-eye glow of points that stand for many stars (pointMaterial uDiff), before glowBoost */
+const GLOW_DIFF = 5;
+const KD_ORD = 2e-5;
+const KD_TR = 1e-3;
 
 interface GalaxyExtras {
   sun: number[];
@@ -118,6 +118,8 @@ interface GalaxyExtras {
   nebulae: [string, number, number, number, number][];
   dwarfs: [string, number, number, number, number][];
   gc_catalogue: [string, number, number, number][];
+  /** HR-diagram legend: background image, axes ranges (colour, absolute magnitude), region polygons per layer */
+  hrd?: { xr: [number, number]; yr: [number, number]; img: string; regions: Record<string, [number, number][]> };
 }
 
 export class GalaxyModule implements SceneModule {
@@ -129,7 +131,8 @@ export class GalaxyModule implements SceneModule {
   ready = false;
   /** 0..1: how much of the Galaxy is drawn (fades out on intergalactic scales) */
   fade = 1;
-  eye = false;
+  /** 0..1: weight of the naked-eye rendering */
+  eyeW = 0;
   views: NamedView[] = [];
   extras!: GalaxyExtras;
   private ringGroup = new Group();
@@ -146,13 +149,14 @@ export class GalaxyModule implements SceneModule {
   constructor(
     readonly engine: Engine,
     urls: { galaxy: string; neighbourhood?: string },
+    readonly bright: Store<BrightnessState>,
   ) {
     const mobile = engine.isMobile;
     this.store = new Store<GalaxyState>({
-      bright: 'auto',
       sig: 0,
       method: false,
       exposure: 0,
+      lumEx: 0,
       sharp: 0.8,
       sys: true,
       rings: true,
@@ -165,7 +169,7 @@ export class GalaxyModule implements SceneModule {
     const common = {
       flavour: 'stars' as const,
       ramp,
-      color: (_id: string, p: PartManifest) => new Color((METHOD[p.method || 'parallax'] || METHOD.parallax).color),
+      color: (_id: string, p: PartManifest) => rawColor((METHOD[p.method || 'parallax'] || METHOD.parallax).color),
       mref: 4.67,
       hdr: engine.hdr,
       partSize: (_l: LayerSpec, p: PartManifest) => (p.weight > 100 ? 2.2 : 1),
@@ -181,6 +185,10 @@ export class GalaxyModule implements SceneModule {
     this.store.subscribe(() => {
       this.gainsKey = '';
       this.applyLayers();
+      engine.dirty();
+    });
+    bright.subscribe(() => {
+      this.gainsKey = '';
       engine.dirty();
     });
   }
@@ -244,7 +252,7 @@ export class GalaxyModule implements SceneModule {
       }
       const solar = Math.abs(R - 8.122) < 0.01;
       const m = new LineBasicMaterial({
-        color: solar ? 0x8a7a55 : 0x3d4a5e,
+        color: rawColor(solar ? 0x8a7a55 : 0x3d4a5e),
         transparent: true,
         opacity: 0.4,
         depthWrite: false,
@@ -259,7 +267,10 @@ export class GalaxyModule implements SceneModule {
       new Vector3(0, 0, 600),
     ]);
     this.ringGroup.add(
-      new LineSegments(g, new LineBasicMaterial({ color: 0x6d7c93, transparent: true, opacity: 0.6, depthTest: false })),
+      new LineSegments(
+        g,
+        new LineBasicMaterial({ color: rawColor(0x6d7c93), transparent: true, opacity: 0.6, depthTest: false }),
+      ),
     );
   }
 
@@ -400,7 +411,7 @@ export class GalaxyModule implements SceneModule {
     this.extras.nebulae.forEach((n, i) => {
       const m = new SpriteMaterial({
         map: this.nebTexture(1000 + i * 7919),
-        color: 0xff8fb4,
+        color: rawColor(0xff8fb4),
         transparent: true,
         opacity: 0,
         blending: AdditiveBlending,
@@ -527,79 +538,66 @@ export class GalaxyModule implements SceneModule {
 
   /** settings that suit each view (see the captions) */
   static LOOK: Record<string, Partial<GalaxyState>> = {
-    overview: { sig: 0.6, exposure: 1.6 },
-    sunhood: { sig: 0, exposure: -1.6 },
-    face: { sig: 0.4, exposure: 1.0 },
-    arms: { sig: 0, exposure: 0.3 },
-    edge: { sig: 0.7, exposure: 0 },
-    bulge: { sig: 0.6, exposure: 0 },
-    halo: { sig: 1, exposure: 0 },
-    mc: { sig: 0.6, exposure: 0.8 },
+    overview: { sig: 0.6, lumEx: 2.6 },
+    sunhood: { sig: 0, lumEx: -1.6 },
+    face: { sig: 0.4, lumEx: 1.0 },
+    arms: { sig: 0, lumEx: 0.3 },
+    edge: { sig: 0.7, lumEx: 0 },
+    bulge: { sig: 0.6, lumEx: 0 },
+    halo: { sig: 1, lumEx: 1 },
+    mc: { sig: 0.6, lumEx: 0.8 },
   };
 
   // ---------------- per frame ----------------
   /** in the automatic mode the naked-eye sky near the Sun ignores the settings meant for the wide views */
-  private get autoEye(): boolean {
-    return this.eye && this.store.get().bright === 'auto';
+  private get autoMode(): boolean {
+    return this.bright.get().mode === 'auto';
   }
 
   private sigGain(L: GLayer, eye: boolean): number {
-    const t = eye && this.autoEye ? 0 : this.store.get().sig;
+    const t = eye && this.autoMode ? 0 : this.store.get().sig;
     return (eye ? 1 : L.emph || 1) * (L.tracer ? 1000 ** (t * L.tracer) : 10 ** -t);
   }
 
-  private sigFlat(): number {
-    const t = Math.min(1, Math.max(0, (this.store.get().sig - 0.35) / 0.65));
-    return t * t * (3 - 2 * t);
-  }
-
-  /** naked-eye limiting magnitude: 6.5 under a dark sky, deeper as the view widens (an exposure) */
+  /** naked-eye limiting magnitude at the view scale s */
   mlim(s: number): number {
     const ex = this.store.get().exposure;
-    return 6.5 + 2.5 * (this.autoEye ? Math.min(0, ex) : ex) + 5 * Math.log10(Math.max(1, s / 2));
+    return limitingMag(s, this.autoMode ? Math.min(0, ex) : ex, 0, true);
   }
 
+  /** gains that change only with the settings, the fade and the number of points drawn */
   private applyGains(ctx: FrameContext) {
     const st = this.store.get();
+    const dens = this.bright.get().mode === 'dens';
     const ex = 2 ** st.exposure;
-    const fl = this.sigFlat();
     const hdr = this.engine.hdr;
-    const eye = this.eye;
-    const lum = eye || st.bright !== 'count';
-    const ml = this.mlim(ctx.s);
-    const px = ctx.pxScale;
     const f = Math.min(1, Math.max(0, (this.engine.camera.fov - 50) / 16));
     const mx = 1 - 0.55 * f;
     const dpr = this.engine.dpr;
     const holeK = this.nb && st.layers.nb !== false && this.nb.manifest ? 1 : 0;
+    // density: the number of dots behind a pixel grows with the size of the view (like the galaxies' auto exposure)
+    const densK = Math.min(3e4, Math.max(0.3, (9e4 / ctx.s) ** 1.8));
     for (const d of this.datasets)
       for (const P of d.parts) {
         const L = P.layer.spec as GLayer;
         const u = P.mat.uniforms;
         const pp = P.perPoint();
-        const fade = this.fade * P.layer.fade;
-        u.uK.value =
-          (eye
-            ? KE * this.sigGain(L, true) * (hdr ? 1 : 0.5)
-            : ex * K0 * pp * this.sigGain(L, false) * (lum ? 1 / this.lref : 1) * (hdr ? 1 : 0.3)) * fade;
-        u.uKm.value = (eye ? 1 : ex) * this.mapB(P, pp) * (hdr ? 1 : 0.3) * fade;
-        u.uEye.value = eye ? 1 : 0;
+        const fade = this.fade * P.layer.fade * (hdr ? 1 : 0.3);
+        // records per drawn point (the budget may draw a subsample)
+        const rpd = P.m.count / Math.max(1, P.drawn || P.m.count);
+        u.uK.value = dens
+          ? ex * Math.min(0.6, (L.tracer ? KD_TR : KD_ORD) * densK) * rpd * this.sigGain(L, false) * fade
+          : (ex * 2 ** st.lumEx * K0 * pp * this.sigGain(L, false) * fade) / this.lref;
+        u.uDens.value = dens ? 1 : 0;
+        u.uKe.value = KE * this.sigGain(L, true) * fade * (hdr ? 1 : 1.6);
         u.uWt.value = pp;
-        u.uMlim.value = ml;
         u.uSharp.value = st.sharp;
-        u.uLum.value = lum ? 1 : 0;
         u.uColMode.value = st.method ? 1 : 0;
-        u.uFlat.value = eye ? 0 : fl;
-        u.uPx.value = px;
-        u.uMinPx.value = (eye ? 1.5 : L.minPx || 1.35) * dpr;
+        u.uPx.value = ctx.pxScale;
+        u.uMinPx.value = (L.minPx || 1.35) * dpr;
         u.uMaxPx.value = Math.max(u.uMinPx.value as number, L.maxPx * dpr * mx);
         if (POPS.includes(L.id)) u.uHoleK.value = holeK;
       }
-  }
-
-  private mapB(P: PointPart, pp: number): number {
-    const L = P.layer.spec as GLayer;
-    return L.tracer ? MAP_TR * pp : (MAP_ORD * pp) / 67;
   }
 
   update(ctx: FrameContext): boolean {
@@ -608,28 +606,52 @@ export class GalaxyModule implements SceneModule {
     const s = ctx.s;
     // the Galaxy fades out on intergalactic scales, where the cosmic module's sketch of the Milky Way takes over
     const fade = 1 - smoothstep(4e5, 2.5e6, s);
-    // automatic brightness: naked eye near the Sun (with hysteresis), light further out
-    let eye = st.bright === 'eye';
-    if (st.bright === 'auto') eye = this.eye ? s < 220 : s < 150;
-    const changed = Math.abs(fade - this.fade) > 0.003 || eye !== this.eye;
+    const changed = Math.abs(fade - this.fade) > 0.003;
     this.fade = fade;
-    this.eye = eye;
     this.root.visible = fade > 0.002;
-    const liveKey = `${fade > 0.002}|${Object.values(st.layers).join()}|${st.budget}|${st.sys}`;
+    // fewer points where they would only pile up: the whole Galaxy seen from far away, the 100 pc census seen from
+    // kiloparsecs (the light is kept: each drawn point then stands for more stars)
+    const on = fade > 0.002 ? 1 : 0;
+    const q = (x: number) => (x >= 1 ? 1 : 2 ** (Math.round(Math.log2(Math.max(x, 1e-3)) * 3) / 3));
+    const fAll = q(on * Math.min(1, (4e5 / s) ** 1.5));
+    const fNb = q(on * Math.min(1, (1500 / s) ** 2));
+    const fracKey = `${fAll}|${fNb}`;
+    const liveKey = `${on}|${Object.values(st.layers).join()}|${st.budget}|${st.sys}|${fracKey}`;
     if (liveKey !== this.liveKey) {
       this.liveKey = liveKey;
       for (const d of this.datasets) {
-        for (const L of d.layers.values()) L.fade = fade > 0.002 ? 1 : 0;
+        for (const L of d.layers.values()) {
+          L.fade = on;
+          L.frac = L.spec.id === 'nb' ? Math.min(fAll, fNb) : fAll;
+        }
         d.allocate();
       }
     }
-    // gains depend on the scale only through the fade, the limiting magnitude and the field of view
-    const key = `${changed}|${fade.toFixed(3)}|${eye}|${eye ? this.mlim(s).toFixed(2) : ''}|${this.engine.camera.fov.toFixed(1)}|${ctx.pxScale.toFixed(0)}|${this.ds.parts.map((P) => P.drawn).join()}|${this.nb?.parts.map((P) => P.drawn).join()}`;
+    // the naked eye and the light / density map, blended in the automatic mode
+    const w = eyeWeight(this.bright.get().mode, s);
+    this.eyeW = w;
+    const dk = this.bright.get().mode === 'dens' ? Math.round(Math.log2(s) * 4) : 0;
+    const key = `${changed}|${dk}|${fade.toFixed(3)}|${this.engine.camera.fov.toFixed(1)}|${ctx.pxScale.toFixed(0)}|${this.ds.parts.map((P) => P.drawn).join()}|${this.nb?.parts.map((P) => P.drawn).join()}`;
     if (key !== this.gainsKey) {
       this.gainsKey = key;
       this.applyGains(ctx);
       this.engine.dirty();
     }
+    // per frame (cheap): the blend, the limiting magnitude, the view distance of the light map
+    const ml = this.mlim(s);
+    const diff = GLOW_DIFF * glowBoost(s);
+    const dpr = this.engine.dpr;
+    for (const d of this.datasets)
+      for (const P of d.parts) {
+        const u = P.mat.uniforms;
+        const L = P.layer.spec as GLayer;
+        u.uEye.value = w;
+        u.uMlim.value = ml;
+        u.uDiff.value = diff;
+        u.uS.value = 0.5 * s;
+        const m0 = L.minPx || 1.35;
+        u.uMinPx.value = (m0 + (1.5 - m0) * w) * dpr;
+      }
     // overlays
     const ro = this.ringOpacity(s) * (st.rings ? 1 : 0);
     const edgeOn = ctx.fly && Math.abs(ctx.camAbs.y) < 600;
@@ -655,9 +677,14 @@ export class GalaxyModule implements SceneModule {
     return false;
   }
 
+  private lmPos: Vector3[] = [];
+
   landmarks(out: Landmark[]) {
     if (!this.ready || this.fade < 0.05) return;
-    for (const a of this.landmarksAbs) out.push({ pos: this.engine.toLocal(a, new Vector3()) });
+    this.landmarksAbs.forEach((a, i) => {
+      const p = (this.lmPos[i] ??= new Vector3());
+      out.push({ pos: this.engine.toLocal(a, p) });
+    });
   }
 
   pick(origin: Vector3, dir: Vector3, tan2: number, out: number[]) {

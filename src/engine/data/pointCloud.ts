@@ -14,7 +14,7 @@ import {
   type Texture,
   Vector3,
 } from 'three';
-import { makePointMaterial, type PointFlavour } from '../render/pointMaterial';
+import { makePointMaterial, POINTS_RENDER_ORDER, type PointFlavour } from '../render/pointMaterial';
 
 export interface PartManifest {
   weight: number;
@@ -73,6 +73,11 @@ export class PointLayer {
   readonly parts: PointPart[] = [];
   on: boolean;
   fade = 1;
+  /**
+   * share of the layer's points drawn (0..1), set by the module: a layer that is fading out, or seen from so far that
+   * its points overlap, needs fewer of them. Its brightness is kept by perPoint(), which rescales automatically.
+   */
+  frac = 1;
   count = 0;
   drawn = 0;
   constructor(readonly spec: LayerSpec) {
@@ -164,13 +169,17 @@ export class PointDataset {
     let nc = 0;
     for (const P of this.parts) {
       if (P.layer.live && P.layer.spec.full && this.active(P)) {
-        P.target = P.m.count;
-        nc += P.m.count;
+        P.target = Math.max(1, Math.round(P.m.count * Math.min(1, P.layer.frac)));
+        nc += P.target;
       }
     }
-    const rest = Math.max(0, this.budget - nc);
     const ps = this.parts.filter((P) => P.layer.live && !P.layer.spec.full && this.active(P));
-    const want = (P: PointPart, f: number) => Math.min(P.m.count, Math.round(P.m.count * f * (P.layer.spec.share || 1)));
+    // a layer being thinned (frac < 1) takes that fraction of its share; when every layer is thinned the budget
+    // itself shrinks, so a dataset seen from far away draws fewer points in all
+    const fmax = ps.reduce((m, P) => Math.max(m, Math.min(1, P.layer.frac)), 0);
+    const rest = Math.max(0, this.budget - nc) * fmax;
+    const want = (P: PointPart, f: number) =>
+      Math.round(P.m.count * Math.min(1, f * (P.layer.spec.share || 1)) * Math.min(1, P.layer.frac));
     const sum = (f: number) => ps.reduce((s, P) => s + want(P, f), 0);
     let lo = 0;
     let hi = 1;
@@ -251,6 +260,7 @@ export class PointDataset {
     g.boundingSphere = new Sphere(new Vector3(), 1e12);
     const pts = new Points(g, P.mat);
     pts.frustumCulled = false;
+    pts.renderOrder = POINTS_RENDER_ORDER;
     P.chunks[i] = pts;
     P.group.add(pts);
     if (!this.drawPending) {
@@ -294,12 +304,13 @@ export class PointDataset {
   /** visible points within `rpx` pixels of a ray: their distances along it (for picking a depth) */
   depthsAlong(origin: Vector3, dir: Vector3, tan2: number, out: number[], skip?: (L: PointLayer) => boolean) {
     const c = new Vector3();
+    const sp = new Vector3();
     for (const P of this.parts) {
       if (!P.layer.live || !this.active(P) || !P.drawn || skip?.(P.layer)) continue;
       // camera relative to the part's box corner (both in the same, origin-relative frame)
       P.group.getWorldPosition(c);
       c.subVectors(origin, c);
-      const sp = (P.mat.uniforms.uSpan.value as Vector3).clone();
+      sp.copy(P.mat.uniforms.uSpan.value as Vector3);
       for (const ch of P.chunks) {
         if (!ch?.visible) continue;
         const a = ch.geometry.attributes.position.array as Int16Array;

@@ -29,8 +29,8 @@ test('the viewer starts at the Earth and runs the tour', async ({ page }) => {
   await page.goto('./explore/');
   await page.waitForFunction(() => (window as unknown as { cv?: unknown }).cv);
   await expect(page.locator('.caption h2')).toHaveText('地球');
-  await page.getByRole('button', { name: /距离阶梯导览/ }).click();
-  await expect(page.locator('.tournav span')).toHaveText(/1 \/ \d+/);
+  await page.getByRole('button', { name: /距离阶梯/ }).click();
+  await expect(page.locator('.capnav span')).toHaveText(/1 \/ \d+/);
   await page.getByRole('button', { name: /下一站/ }).click();
   await expect(page.locator('.caption h2')).toHaveText(/地月/);
   expect(errors).toEqual([]);

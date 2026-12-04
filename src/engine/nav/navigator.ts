@@ -62,6 +62,10 @@ const MOVE = new Set([
 ]);
 const SPEEDKEY: Record<string, number> = { Equal: 1, NumpadAdd: 1, Minus: -1, NumpadSubtract: -1 };
 const Y = new Vector3(0, 1, 0);
+const X = new Vector3(1, 0, 0);
+// scratch quaternions for the per-frame flight maths
+const qA = new Quaternion();
+const qB = new Quaternion();
 
 function typing(e: KeyboardEvent): boolean {
   const t = e.target as HTMLElement | null;
@@ -193,11 +197,11 @@ export class Navigator {
   private fwd(v: Vector3): Vector3 {
     // yaw / pitch relative to the up direction
     v.set(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
-    return v.applyQuaternion(new Quaternion().setFromUnitVectors(Y, this.up));
+    return v.applyQuaternion(qA.setFromUnitVectors(Y, this.up));
   }
 
   private syncYawPitch() {
-    const v = this.engine.camera.getWorldDirection(this.vF).applyQuaternion(new Quaternion().setFromUnitVectors(this.up, Y));
+    const v = this.engine.camera.getWorldDirection(this.vF).applyQuaternion(qA.setFromUnitVectors(this.up, Y));
     this.yaw = Math.atan2(-v.x, -v.z);
     this.pitch = Math.asin(Math.max(-1, Math.min(1, v.y)));
   }
@@ -205,10 +209,7 @@ export class Navigator {
   private applyYawPitch() {
     const cam = this.engine.camera;
     cam.quaternion.setFromUnitVectors(Y, this.up);
-    const q = new Quaternion()
-      .setFromAxisAngle(Y, this.yaw)
-      .multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), this.pitch));
-    cam.quaternion.multiply(q);
+    cam.quaternion.multiply(qA.setFromAxisAngle(Y, this.yaw).multiply(qB.setFromAxisAngle(X, this.pitch)));
   }
 
   setMode(m: NavMode) {
@@ -237,6 +238,7 @@ export class Navigator {
     this.controls.autoRotate = on;
     this.controls.autoRotateSpeed = 0.35;
     this.engine.dirty();
+    this.emit();
   }
 
   /** fly so that `targetFn()` (render space, re-evaluated during the flight) ends up at distance R in direction dir */
@@ -455,7 +457,7 @@ export class Navigator {
     this.pitch = Math.max(-1.55, Math.min(1.55, this.pitch));
     const sp = this.flySpeed() * (h.shift ? 4 : 1);
     this.fwd(this.vF);
-    this.vR.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).applyQuaternion(new Quaternion().setFromUnitVectors(Y, this.up));
+    this.vR.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)).applyQuaternion(qA.setFromUnitVectors(Y, this.up));
     this.vD.set(0, 0, 0).addScaledVector(this.vF, mz).addScaledVector(this.vR, mx).addScaledVector(this.up, my);
     if (this.vD.lengthSq() > 1) this.vD.normalize();
     this.vel.lerp(this.vD.multiplyScalar(sp), 1 - Math.exp(-dt * 5));

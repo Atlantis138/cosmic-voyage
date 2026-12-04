@@ -122,6 +122,8 @@ export class Engine {
   private raf = 0;
   private listeners = new Set<(ctx: FrameContext) => void>();
   private tmp = new Vector3();
+  private tmp2 = new Vector3();
+  private lmBuf: Landmark[] = [];
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -183,7 +185,9 @@ export class Engine {
           fragmentShader: /* glsl */ `
             uniform sampler2D tSrc; varying vec2 vUv;
             void main(){
-              vec3 c = texture2D(tSrc, vUv).rgb;
+              // additive light can overflow half floats (inf): clamp, and treat anything not a number as black
+              vec3 c = min(texture2D(tSrc, vUv).rgb, vec3(6e4));
+              if (c.r != c.r || c.g != c.g || c.b != c.b) c = vec3(0.0);
               float l = max(max(c.r, c.g), c.b);
               // asinh stretch: linear for faint light, logarithmic for bright, hue preserved, saturated cores whiten
               float q = 6.0, x = q * l;
@@ -272,7 +276,7 @@ export class Engine {
     if (this.follow && this.anchors.has(this.follow)) return this.anchors.get(this.follow);
     const cam = this.camera.position;
     let best = this.anchors.root;
-    const rel = new Vector3();
+    const rel = this.tmp2;
     for (const a of this.anchors.all()) {
       if (a === this.anchors.root || a.depth <= best.depth) continue;
       this.anchors.relative(a, this.origin, rel);
@@ -280,7 +284,7 @@ export class Engine {
         // its parent's region must contain the camera too
         let ok = true;
         for (let p = a.parent; p && p !== this.anchors.root; p = p.parent) {
-          if (this.anchors.relative(p, this.origin, new Vector3()).distanceTo(cam) > p.soi) ok = false;
+          if (this.anchors.relative(p, this.origin, rel).distanceTo(cam) > p.soi) ok = false;
         }
         if (ok) best = a;
       }
@@ -288,8 +292,10 @@ export class Engine {
     return best;
   }
 
+  /** the landmarks of every module (a shared array, refilled on each call) */
   landmarks(): Landmark[] {
-    const out: Landmark[] = [];
+    const out = this.lmBuf;
+    out.length = 0;
     for (const m of this.modules) m.landmarks?.(out);
     return out;
   }

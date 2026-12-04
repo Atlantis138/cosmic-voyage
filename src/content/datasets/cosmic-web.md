@@ -6,7 +6,7 @@ kind: measured
 scales: [local-group, cosmic]
 order: 4
 data: { version: 2026-12-04-62f01fc0 }
-summary: 本星系群、近邻星系、2M++、Cosmicflows-4、SDSS、DESI、BOSS/eBOSS 与类星体约 800 万个天体，以及超星系团轮廓、宇宙纤维、空洞、BAO 与宇宙微波背景。
+summary: 本星系群、近邻星系、2M++、Cosmicflows-4、SDSS、DESI、BOSS/eBOSS 与类星体约 800 万个天体，以及超星系团轮廓、宇宙纤维、空洞与宇宙微波背景。
 sources:
 
 - cite: McConnachie (2012), AJ 144, 4（本星系群）

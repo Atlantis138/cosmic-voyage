@@ -1,13 +1,14 @@
-// The universe of galaxies (ported from my-pages/cosmic-web/map3d): the Local Group, nearby galaxies, all-sky and deep
-// redshift surveys, quasars, and the overlays that explain them (supercluster contours, filaments, voids, the BAO
-// ruler, the cosmic microwave background). Positions are absolute Galactocentric parsecs inside the engine's world.
+// The universe of galaxies (ported from my-pages/cosmic-web/map3d, aligned with its #34): the Local Group, nearby
+// galaxies, all-sky and deep redshift surveys, quasars, and the overlays that explain them (supercluster contours,
+// filaments, voids, the cosmic microwave background). Positions are absolute Galactocentric parsecs inside the
+// engine's world. Brightness: the shared modes of scales/brightness.ts; exposure and compensation are the galaxies' own.
 import {
   AdditiveBlending,
   BackSide,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
-  Color,
+  type Color,
   DoubleSide,
   Float32BufferAttribute,
   Group,
@@ -30,10 +31,12 @@ import { Store } from '../../engine/core/store';
 import { D2R, smoothstep } from '../../engine/core/units';
 import { type LayerSpec, PointDataset } from '../../engine/data/pointCloud';
 import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
-import { rampTexture } from '../../engine/render/ramps';
+import { rampTexture, rawColor } from '../../engine/render/ramps';
+import { type BrightnessState, eyeWeight, limitingMag } from '../brightness';
 import { absPos, goTo, type NamedView, PC_LY, sph } from '../common';
 
 const MPC = 1e6;
+const UP = new Vector3(0, 1, 0);
 
 interface CLayer extends LayerSpec {
   sc: string;
@@ -63,8 +66,11 @@ const LAYERS: CLayer[] = [
 ];
 export const COSMIC_LAYERS = LAYERS;
 
+export type SlabKind = 'eq' | 'view';
+
 export interface CosmicState {
-  lum: boolean;
+  /** weight of the luminosity in the light map: 0 every galaxy alike, 1 in proportion to its light */
+  lw: number;
   survey: boolean;
   sys: boolean;
   comp: number;
@@ -74,18 +80,30 @@ export interface CosmicState {
   iso: boolean;
   fil: boolean;
   void: boolean;
-  bao: boolean;
   cmb: boolean;
   zoa: boolean;
   sg: boolean;
   slab: boolean;
+  /** the slice: through the Milky Way, along the celestial equator or facing the view */
+  slabKind: SlabKind;
+  /** thickness of the slice, 0..1 -> 3 .. 300 Mpc */
   slabW: number;
   rings: boolean;
   budget: number;
 }
 
+/** full thickness of the slice (pc) */
+export const slabThickness = (w: number) => 3 * 100 ** w * 1e6;
+/** slider value for a thickness in Mpc */
+const thickW = (mpc: number) => Math.log(mpc / 3) / Math.log(100);
+
 const gr = (v: number) => (v - 0.1) / 1.0;
+// gains: light (galaxies per point x luminosity), density (records per point), naked eye
 const K0 = 0.05;
+const KD = 0.05;
+const KE = 0.05;
+/** a galaxy is ~26 magnitudes brighter than a star like the Sun: the same limiting magnitude would be far too deep */
+const EYE_OFFSET = -26;
 
 interface Extras {
   labels: [string, number, number, number, number, number, number, string][];
@@ -95,7 +113,6 @@ interface Extras {
   sg: { x: number[]; y: number[]; z: number[] };
   cmb: { file: string; r: number };
   ztab: { z: number[]; d: number[]; t: number[] };
-  bao: { peak_pc: number; s: number[]; s2xi: number[]; peak: number; n_data: number; n_rand: number };
 }
 
 function interp(x: number, xs: number[], ys: number[]): number {
@@ -165,7 +182,6 @@ export class CosmicModule implements SceneModule {
   /** galactic -> display frame basis for the supergalactic frame (columns: SGX, SGZ, -SGY) */
   sgBasis = new Matrix3();
   sgUp = new Vector3(0, 1, 0);
-  deepForce = false;
   private autoK = 1;
   private minK = 1;
   private discs: { m: Mesh; o: number; mw?: boolean }[] = [];
@@ -176,21 +192,22 @@ export class CosmicModule implements SceneModule {
   private isoFade = { value: 1 };
   private fil: Group | null = null;
   private filU = { uSlabN: { value: new Vector3(0, 0, 1) }, uSlabD: { value: 0 }, uSlabW: { value: 0 }, uOp: { value: 0.6 } };
-  private bao: Group | null = null;
-  private baoC = new Vector3();
   private cmb: Mesh | null = null;
-  private slabN = new Vector3(0, 0, 1);
+  /** normal of the slice (a plane through the Milky Way, fixed in space) */
+  readonly slabN = new Vector3(0, 1, 0);
   private landmarkAbs: Vector3[] = [];
+  private lmPos: Vector3[] = [];
   private gainsKey = '';
   private liveKey = '';
-  private tmp = new Vector3();
+  private sgM = new Matrix4();
 
   constructor(
     readonly engine: Engine,
     readonly url: string,
+    readonly bright: Store<BrightnessState>,
   ) {
     this.store = new Store<CosmicState>({
-      lum: false,
+      lw: 0,
       survey: false,
       sys: true,
       comp: 0.6,
@@ -200,12 +217,12 @@ export class CosmicModule implements SceneModule {
       iso: false,
       fil: false,
       void: false,
-      bao: false,
       cmb: true,
       zoa: false,
       sg: false,
       slab: false,
-      slabW: 0.4,
+      slabKind: 'eq',
+      slabW: thickW(64),
       rings: true,
       budget: engine.isMobile ? 1_000_000 : 3_500_000,
     });
@@ -226,7 +243,7 @@ export class CosmicModule implements SceneModule {
       ramp,
       color: (id: string) => {
         const L = LAYERS.find((l) => l.id === id)!;
-        return new Color(L.tint || L.sc);
+        return rawColor(L.tint || L.sc);
       },
       mref: -21.5,
       hdr: engine.hdr,
@@ -238,6 +255,10 @@ export class CosmicModule implements SceneModule {
       this.gainsKey = '';
       this.liveKey = '';
       this.applyState();
+      engine.dirty();
+    });
+    bright.subscribe(() => {
+      this.gainsKey = '';
       engine.dirty();
     });
   }
@@ -284,9 +305,7 @@ export class CosmicModule implements SceneModule {
     for (const L of this.ds.layers.values()) L.on = L.spec.id === 'void' ? st.void : st.layers[L.spec.id] !== false;
     if (st.iso) this.loadIso();
     if (st.fil) this.loadFil();
-    if (st.bao) this.makeBao();
     if (st.cmb) this.makeCmb();
-    this.ringGroup.quaternion.setFromRotationMatrix(st.sg ? new Matrix4().setFromMatrix3(this.sgBasis) : new Matrix4());
   }
 
   // ---------------- sketches and overlays ----------------
@@ -343,7 +362,7 @@ export class CosmicModule implements SceneModule {
     this.zoa = new LineSegments(
       g,
       new LineBasicMaterial({
-        color: 0xff6a4a,
+        color: rawColor(0xff6a4a),
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -364,7 +383,7 @@ export class CosmicModule implements SceneModule {
       }
       const line = new Line(
         new BufferGeometry().setFromPoints(pts),
-        new LineBasicMaterial({ color: col, transparent: true, opacity: 0.5, depthWrite: false, depthTest: false }),
+        new LineBasicMaterial({ color: rawColor(col), transparent: true, opacity: 0.5, depthWrite: false, depthTest: false }),
       );
       this.ringGroup.add(line);
       const r = { line, R, op: 0 };
@@ -415,7 +434,7 @@ export class CosmicModule implements SceneModule {
           const mesh = new Mesh(
             g,
             new ShaderMaterial({
-              uniforms: { uCol: { value: new Color(cols[k]) }, uOp: { value: ops[k] }, uFade: this.isoFade },
+              uniforms: { uCol: { value: rawColor(cols[k]) }, uOp: { value: ops[k] }, uFade: this.isoFade },
               transparent: true,
               depthWrite: false,
               depthTest: false,
@@ -470,38 +489,6 @@ export class CosmicModule implements SceneModule {
         this.fil?.add(ls);
         this.engine.dirty();
       });
-  }
-
-  private makeBao() {
-    if (this.bao || !this.ex.bao) return;
-    this.bao = new Group();
-    const R = this.ex.bao.peak_pc;
-    const mat = new LineBasicMaterial({
-      color: 0x9fe8a8,
-      transparent: true,
-      opacity: 0.55,
-      depthWrite: false,
-      depthTest: false,
-      blending: AdditiveBlending,
-    });
-    for (let la = -60; la <= 60; la += 30) {
-      const pts: Vector3[] = [];
-      for (let i = 0; i <= 128; i++) {
-        const a = (i / 128) * Math.PI * 2;
-        pts.push(new Vector3(R * Math.cos(la * D2R) * Math.cos(a), R * Math.sin(la * D2R), R * Math.cos(la * D2R) * Math.sin(a)));
-      }
-      this.bao.add(new Line(new BufferGeometry().setFromPoints(pts), mat));
-    }
-    for (let lo = 0; lo < 180; lo += 30) {
-      const pts: Vector3[] = [];
-      for (let k = 0; k <= 128; k++) {
-        const b = (k / 128) * Math.PI * 2;
-        pts.push(new Vector3(R * Math.cos(b) * Math.cos(lo * D2R), R * Math.sin(b), R * Math.cos(b) * Math.sin(lo * D2R)));
-      }
-      this.bao.add(new Line(new BufferGeometry().setFromPoints(pts), mat));
-    }
-    this.bao.position.copy(this.baoC);
-    this.root.add(this.bao);
   }
 
   private makeCmb() {
@@ -576,8 +563,6 @@ export class CosmicModule implements SceneModule {
     const ga = this.labPos('巨引源');
     const coma = this.labPos('后发座星系团');
     const eq = (ra: number, dec: number, d: number) => radecToHelio(ra, dec, d).add(SUN);
-    this.baoC = eq(185, 32, this.dOfZ(0.62));
-    const v1 = eq(195, 32, this.dOfZ(0.09));
     const npole = radecToHelio(0, 90, 1).normalize();
     const M = MPC;
     const s = (r: number, p: number, a: number) => sph(r * M, p, a);
@@ -619,16 +604,13 @@ export class CosmicModule implements SceneModule {
           .add(new Vector3(0, 22 * M, 0))
           .toArray(),
       ),
-      view('fil', v1, s(520, 20, 120)),
-      view('voids', eq(185, 30, this.dOfZ(0.13)), s(1100, 25, 140)),
       view(
-        'bao',
-        this.baoC,
-        this.baoC
+        'voids',
+        eq(185, 0, this.dOfZ(0.12)),
+        npole
           .clone()
-          .normalize()
-          .multiplyScalar(-1150 * M)
-          .add(new Vector3(0, 160 * M, 0))
+          .multiplyScalar(1300 * M)
+          .add(radecToHelio(185, 0, 1).multiplyScalar(-200 * M))
           .toArray(),
       ),
       view('deep', [0, 0, 0], s(26000, 58, 150)),
@@ -636,47 +618,72 @@ export class CosmicModule implements SceneModule {
     ];
   }
 
-  /** settings that suit each view */
-  static LOOK: Record<string, Partial<CosmicState> & { deep?: boolean }> = {
-    lg: { comp: 0, slab: false, sg: false },
-    lv: { comp: 0, slab: false, sg: true },
-    virgo: { comp: 0.2, slab: false, sg: true },
-    lan: { comp: 0.5, slab: false, sg: true, iso: true },
-    zoa: { comp: 0.5, slab: false, sg: false, zoa: true, iso: true },
-    sc: { comp: 0.6, slab: false, sg: true, iso: true },
-    web: { comp: 0.6, slab: true, slabW: 0.4, sg: false },
-    fog: { comp: 0.3, slab: true, slabW: 0.75, sg: false, sys: false },
-    fil: { comp: 0.6, slab: true, slabW: 0.4, sg: false, fil: true },
-    voids: { comp: 0.7, slab: true, slabW: 0.4, sg: false, void: true },
-    bao: { comp: 0.8, slab: true, slabW: 0.85, sg: false, bao: true, exposure: 1.6, deep: true },
-    deep: { comp: 0.8, slab: false, sg: false, cmb: false },
-    cmb: { comp: 0.8, slab: false, sg: false, cmb: true },
+  /** settings that suit each view (as in the original page); a slice is set by its kind and thickness (Mpc) */
+  static LOOK: Record<string, Partial<CosmicState> & { thick?: number }> = {
+    lg: { comp: 0.1, sg: false },
+    lv: { comp: 0.2, sg: true },
+    virgo: { comp: 0.2, sg: true },
+    lan: { comp: 0.5, sg: true, iso: true },
+    zoa: { comp: 0.5, sg: false, zoa: true, iso: true },
+    sc: { comp: 0.6, sg: true, iso: true },
+    web: { comp: 0.6, sg: false, slab: true, slabKind: 'eq', thick: 64, fil: true },
+    fog: { comp: 0.3, sg: false, slab: true, slabKind: 'view', thick: 20, sys: false },
+    voids: { comp: 0.7, sg: false, slab: true, slabKind: 'eq', thick: 24, void: true },
+    deep: { comp: 0.8, sg: false, cmb: false },
+    cmb: { comp: 0.8, sg: false, cmb: true },
   };
 
   /** apply a view's settings; overlays not named are switched off */
   look(id: string) {
-    const L = CosmicModule.LOOK[id] || {};
-    const { deep, ...rest } = L;
-    this.deepForce = !!deep;
+    const { thick, ...rest } = CosmicModule.LOOK[id] || {};
     const v = this.views.find((x) => x.id === id);
-    if (v && rest.slab)
-      this.slabN
-        .set(...v.view.cam)
-        .negate()
-        .normalize();
-    this.store.set({ iso: false, fil: false, void: false, bao: false, zoa: false, exposure: 0, sys: true, ...rest });
+    if (v && rest.slab) {
+      const T = new Vector3(...v.view.target);
+      const D = T.clone().sub(new Vector3(...v.view.cam).add(T));
+      this.setPlane(rest.slabKind || 'eq', T, D);
+    }
+    this.store.set({
+      iso: false,
+      fil: false,
+      void: false,
+      zoa: false,
+      cmb: true,
+      slab: false,
+      exposure: 0,
+      sys: true,
+      ...rest,
+      ...(thick ? { slabW: thickW(thick) } : {}),
+    });
+  }
+
+  /**
+   * Orient the slice: through the Milky Way (the apex of every survey cone), either the celestial equator (the classic
+   * SDSS / DESI slice) or the plane holding the Milky Way and the centre of the view that faces the screen most
+   * squarely. T: the centre of the view (absolute), D: the line of sight; both default to the current camera.
+   */
+  setPlane(kind: SlabKind, T?: Vector3, D?: Vector3) {
+    const n = new Vector3();
+    if (kind === 'eq') n.copy(radecToHelio(0, 90, 1)).normalize();
+    else {
+      const e = this.engine;
+      const d = (D ? D.clone() : e.camera.getWorldDirection(new Vector3())).normalize();
+      const t = (T ? T.clone() : e.nav.controls.target.clone().sub(e.world.position)).sub(SUN);
+      if (t.length() > 0.5 * MPC) {
+        const a = t.normalize();
+        n.copy(d).addScaledVector(a, -d.dot(a));
+      }
+      // looking along the line from the Milky Way: just face the screen
+      if (n.lengthSq() < 0.02) n.copy(d);
+    }
+    this.slabN.copy(n.normalize());
+    if (this.store.get().slabKind !== kind) this.store.set({ slabKind: kind });
+    this.engine.dirty();
   }
 
   /** Galactic or supergalactic plane horizontal (the up direction of the controls) */
   setFrame(sg: boolean) {
     this.store.set({ sg });
     this.engine.nav.setUp(sg ? this.sgUp : new Vector3(0, 1, 0));
-  }
-
-  /** orient the slice along the current line of sight */
-  alignSlab() {
-    this.engine.camera.getWorldDirection(this.slabN);
-    this.engine.dirty();
   }
 
   // ---------------- per frame ----------------
@@ -689,7 +696,7 @@ export class CosmicModule implements SceneModule {
   }
 
   private layerFade(L: CLayer, s: number): number {
-    if (L.deep) return this.deepForce ? 1 : smoothstep(1.8e9, 6e9, s);
+    if (L.deep) return smoothstep(1.8e9, 6e9, s);
     if (L.id === 'void') return smoothstep(4e7, 1.6e8, s) * (1 - smoothstep(9e9, 2e10, s));
     if (L.id === 'sdss' || L.id === 'desi') return 1 - 0.75 * smoothstep(5e9, 1.6e10, s);
     return 1;
@@ -699,48 +706,62 @@ export class CosmicModule implements SceneModule {
     if (!this.ready) return false;
     const st = this.store.get();
     const s = ctx.s;
-    const nav = this.engine.nav;
-    if (this.deepForce && s < 8e8 && !nav.flying) this.deepForce = false;
     // the extragalactic universe fades in beyond the Milky Way
     const fade = smoothstep(1e5, 6e5, s);
     this.fade = fade;
     this.root.visible = fade > 0.002;
+    // layers fading in or out draw only part of their points (the light is kept: each point stands for more galaxies)
+    const q = (x: number) => (x >= 1 ? 1 : x < 0.002 ? 0 : 2 ** (Math.round(Math.log2(x) * 3) / 3));
     let live = '';
     for (const L of this.ds.layers.values()) {
       const f = this.layerFade(L.spec as CLayer, s) * (fade > 0.002 ? 1 : 0);
       L.fade = f;
-      live += L.live ? '1' : '0';
+      L.frac = L.spec.full ? 1 : q(f * fade);
+      live += L.live ? `${L.frac.toFixed(3)},` : '0,';
     }
     live += `|${st.budget}|${st.sys}`;
     if (live !== this.liveKey) {
       this.liveKey = live;
       this.ds.allocate();
     }
-    // slice: fixed in space (set by a view or 对准视线), through the centre of the view
-    const target = this.tmp.copy(nav.controls.target).sub(this.engine.world.position);
+    // slice: a plane through the Milky Way, fixed in space, of fixed thickness
     if (st.slab) {
-      this.slabDAbs = target.dot(this.slabN);
+      this.slabDAbs = SUN.dot(this.slabN);
       this.filU.uSlabN.value.copy(this.slabN);
       this.filU.uSlabD.value = this.slabDAbs - (this.fil ? this.fil.position.dot(this.slabN) : 0);
-      this.filU.uSlabW.value = 0.004 * 62.5 ** st.slabW * s;
-    } else this.filU.uSlabW.value = 0;
+      this.filU.uSlabW.value = slabThickness(st.slabW) / 2;
+      // distance rings lie in the slice, around the Milky Way: the classic wedge diagram
+      this.ringGroup.quaternion.setFromUnitVectors(UP, this.slabN);
+    } else {
+      this.filU.uSlabW.value = 0;
+      if (st.sg) this.ringGroup.quaternion.setFromRotationMatrix(this.sgM.setFromMatrix3(this.sgBasis));
+      else this.ringGroup.quaternion.identity();
+    }
     const ak = this.autoExposure(s);
     if (Math.abs(ak / this.autoK - 1) > 0.02) this.autoK = ak;
     const sM = s / MPC;
     this.minK = 1 + 0.7 * (1 - smoothstep(30, 400, sM));
-    const focus = ctx.fly ? Math.max(this.engine.nearestLandmark() * 2, 1e4) : s;
     const key = `${this.autoK.toFixed(3)}|${this.minK.toFixed(2)}|${fade.toFixed(3)}|${[...this.ds.layers.values()].map((L) => L.fade.toFixed(3)).join()}|${ctx.pxScale.toFixed(0)}|${this.ds.parts.map((P) => P.drawn).join()}`;
     if (key !== this.gainsKey) {
       this.gainsKey = key;
       this.applyGains(ctx);
     }
-    // per-frame uniforms (cheap): slab and depth cue
+    // per-frame uniforms (cheap): the blend with the naked eye, the slice and the depth cue
+    const w = eyeWeight(this.bright.get().mode, s);
+    const ml = limitingMag(s, this.bright.get().mode === 'auto' ? Math.min(0, st.exposure) : st.exposure, EYE_OFFSET);
+    // depth cue: around the centre of the view (none in a slice, which already isolates a layer); its floor keeps the
+    // distant universe as a faint background, more of it with more compensation
+    const focus = st.slab ? 1e15 : ctx.fly ? Math.max(this.engine.nearestLandmark() * 2, 1e4) : s;
+    const far = Math.min(1, (0.25 + 2.5 * st.comp) / this.autoK);
     for (const P of this.ds.parts) {
       const u = P.mat.uniforms;
       (u.uSlabN.value as Vector3).copy(this.slabN);
       u.uSlabD.value = this.slabDAbs - P.group.position.dot(this.slabN);
       u.uSlabW.value = this.filU.uSlabW.value;
       u.uFocus.value = focus;
+      u.uFar.value = far;
+      u.uEye.value = P.layer.spec.id === 'void' ? 0 : w;
+      u.uMlim.value = ml;
     }
     // overlays fade with the scale of the view
     if (this.zoa) {
@@ -753,7 +774,6 @@ export class CosmicModule implements SceneModule {
       this.iso.visible = st.iso && this.isoFade.value > 0.01;
     }
     if (this.fil) this.fil.visible = st.fil && fade > 0.1;
-    if (this.bao) this.bao.visible = st.bao && fade > 0.1;
     if (this.cmb) {
       const o = st.cmb ? 0.9 * smoothstep(2.5e9, 1.2e10, s) : 0;
       (this.cmb.material as MeshBasicMaterial).opacity = o;
@@ -779,21 +799,29 @@ export class CosmicModule implements SceneModule {
 
   private applyGains(ctx: FrameContext) {
     const st = this.store.get();
+    const dens = this.bright.get().mode === 'dens';
     const ex = 2 ** st.exposure;
     const hdr = this.engine.hdr;
     const dpr = this.engine.dpr;
     for (const P of this.ds.parts) {
       const L = P.layer.spec as CLayer;
       const u = P.mat.uniforms;
-      u.uK.value =
-        ex * K0 * this.autoK * P.perPoint() * (L.gain || 1) * (st.lum ? 0.6 : 1) * (hdr ? 1 : 0.35) * P.layer.fade * this.fade;
-      u.uLum.value = st.lum ? 1 : 0;
+      const isVoid = L.id === 'void';
+      const fade = P.layer.fade * this.fade * (hdr ? 1 : 0.35);
+      // records per drawn point (the budget may draw a subsample)
+      const rpd = P.m.count / Math.max(1, P.drawn || P.m.count);
+      const d = dens && !isVoid;
+      u.uDens.value = d ? 1 : 0;
+      u.uK.value = ex * this.autoK * (L.gain || 1) * fade * (d ? KD * rpd : K0 * P.perPoint() * (isVoid ? 1 : 1 - 0.4 * st.lw));
+      u.uKe.value = KE * fade;
+      u.uWt.value = P.perPoint();
       u.uColMode.value = st.survey ? 1 : 0;
-      (u.uColor.value as Color).set(st.survey ? L.sc : L.tint || L.sc);
+      (u.uColor.value as Color).copy(rawColor(st.survey ? L.sc : L.tint || L.sc));
       u.uComp.value = L.full && L.id !== 'mpp' ? 0 : st.comp;
+      u.uLw.value = isVoid ? 0 : st.lw;
       u.uSharp.value = L.sharp !== undefined ? L.sharp : st.sharp;
       u.uPx.value = ctx.pxScale;
-      u.uMinPx.value = (L.minPx || 1.35) * dpr * (L.id === 'void' ? 1 : this.minK);
+      u.uMinPx.value = (L.minPx || 1.35) * dpr * (isVoid ? 1 : this.minK);
       u.uMaxPx.value = Math.max(u.uMinPx.value as number, L.maxPx * dpr);
     }
     this.engine.dirty();
@@ -801,7 +829,10 @@ export class CosmicModule implements SceneModule {
 
   landmarks(out: Landmark[]) {
     if (!this.ready || this.fade < 0.05) return;
-    for (const a of this.landmarkAbs) out.push({ pos: this.engine.toLocal(a, new Vector3()) });
+    this.landmarkAbs.forEach((a, i) => {
+      const p = (this.lmPos[i] ??= new Vector3());
+      out.push({ pos: this.engine.toLocal(a, p) });
+    });
   }
 
   pick(origin: Vector3, dir: Vector3, tan2: number, out: number[]) {
