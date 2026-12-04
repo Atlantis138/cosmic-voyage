@@ -8,7 +8,7 @@ import { LAYER_TEXT as GLT } from '../content/strings/zh/galaxy';
 import { MODE_NAMES, SCALES, UI } from '../content/strings/zh/ui';
 import { Store } from '../engine/core/store';
 import type { ViewSpec } from '../engine/nav/navigator';
-import { Engine } from '../engine/render/engine';
+import { Engine, viewScale } from '../engine/render/engine';
 import { type BrightMode, type BrightnessState, makeBrightness } from '../scales/brightness';
 import { COSMIC_LAYERS, CosmicModule } from '../scales/cosmic/cosmic';
 import { GALAXY_LAYER_IDS, GALAXY_LAYERS_ON, GalaxyModule } from '../scales/galaxy/galaxy';
@@ -265,9 +265,9 @@ export class App {
       this.status.set({ view: sc.id });
       const cur = this.cur;
       this.engine.nav.goView(typeof v.view === 'function' ? v.view() : v.view, instant, () => {
-        if (this.cur === cur) cur.s0 = this.engine.nav.scale();
+        if (this.cur === cur) cur.s0 = viewScale(this.engine.nav.scale(), this.engine.ctx.dMW);
       });
-      if (instant) cur.s0 = this.engine.nav.scale();
+      if (instant) cur.s0 = viewScale(this.engine.nav.scale(), this.engine.ctx.dMW);
       return true;
     };
     this.pending = sc.id;

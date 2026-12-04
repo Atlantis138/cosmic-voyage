@@ -61,11 +61,24 @@ const FAR = 1e13;
 ShaderChunk.common = ShaderChunk.common.replace('return m[ 2 ][ 3 ] == - 1.0;', 'return m[ 2 ][ 3 ] < 0.0;');
 if (!ShaderChunk.common.includes('m[ 2 ][ 3 ] < 0.0')) console.warn('three: isPerspectiveMatrix patch not applied');
 
+/** Beyond the Milky Way and its satellites there is nothing but the galaxies of the cosmic web, which are drawn from
+ * 600 kpc up. A view centred on empty space out there (an orbit centre dragged off a galaxy) would otherwise count as a
+ * small scale, fade the galaxies out and show nothing at all, however far the camera is from the Galaxy. */
+export function viewScale(s: number, dMW: number): number {
+  return Math.max(s, Math.min(6e5, Math.max(0, dMW - 5e4)));
+}
+
 export interface FrameContext {
   now: number;
   dt: number;
-  /** characteristic scale of the view (pc): distance to the orbit centre, or to the nearest landmark when flying */
+  /** characteristic scale of the view (pc), which decides what is shown: the distance to the orbit centre (or, when
+   * flying, a distance set by the nearest landmark), but never much below the camera's distance from the Milky Way once
+   * outside it (see `viewScale`) */
   s: number;
+  /** the distance to the centre of the view itself (pc), for measures drawn on the screen (the scale bar) */
+  sGeo: number;
+  /** the camera's distance from the Galactic centre (pc) */
+  dMW: number;
   fly: boolean;
   /** pixels per (world size / depth) */
   pxScale: number;
@@ -168,6 +181,8 @@ export class Engine {
       now: 0,
       dt: 0,
       s: 1,
+      sGeo: 1,
+      dMW: 0,
       fly: false,
       pxScale: 1,
       camAbs: new Vector3(),
@@ -422,11 +437,13 @@ export class Engine {
     ctx.now = now;
     ctx.dt = dt;
     ctx.fly = this.nav.mode === 'fly';
-    ctx.s = this.nav.scale();
     ctx.origin = this.origin;
     ctx.timeMoved = timeMoved;
     ctx.pxScale = this.pxScale();
     this.anchors.absolute(this.origin, ctx.camAbs).add(this.camera.position);
+    ctx.sGeo = this.nav.scale();
+    ctx.dMW = ctx.camAbs.length();
+    ctx.s = viewScale(ctx.sGeo, ctx.dMW);
     for (const m of this.modules) moving = m.update(ctx) || moving;
     if (!(this.needs || moving)) return;
     this.lastRenderT = now;

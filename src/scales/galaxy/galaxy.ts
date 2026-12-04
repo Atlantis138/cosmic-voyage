@@ -650,8 +650,9 @@ export class GalaxyModule implements SceneModule {
     if (!this.ready) return false;
     const st = this.store.get();
     const s = ctx.s;
-    // the Galaxy fades out on intergalactic scales, where the cosmic module's sketch of the Milky Way takes over
-    const fade = 1 - smoothstep(4e5, 2.5e6, s);
+    // the Galaxy fades out on intergalactic scales, where the cosmic module's sketch of the Milky Way takes over; also
+    // when the camera itself is that far away, whatever the view is centred on
+    const fade = 1 - smoothstep(4e5, 2.5e6, Math.max(s, ctx.dMW));
     const changed = Math.abs(fade - this.fade) > 0.003;
     this.fade = fade;
     this.root.visible = fade > 0.002;

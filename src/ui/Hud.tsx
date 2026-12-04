@@ -204,7 +204,7 @@ function ScaleBar({ app }: { app: App }) {
   const e = app.engine;
   const ctx = e.ctx;
   // css pixels per parsec at the distance of the centre of the view
-  const pxPerPc = ctx.pxScale / e.dpr / Math.max(ctx.s, 1e-15);
+  const pxPerPc = ctx.pxScale / e.dpr / Math.max(ctx.sGeo, 1e-15);
   const maxPc = 130 / pxPerPc;
   let len = 10 ** Math.floor(Math.log10(maxPc * PC_LY));
   for (const k of [5, 2])

@@ -563,6 +563,50 @@ export class Navigator {
     return ds[ds.length >> 1];
   }
 
+  private zoomT = 0;
+  private orbitTouches = new Set<number>();
+  private vT = new Vector3();
+
+  /** At the start of a zoom in orbit mode, out beyond the Milky Way: when the orbit centre is in empty space (it was
+   * dragged off between the galaxies: every landmark is farther from it than the camera is) but a landmark (the Milky
+   * Way, a group, a cluster) lies near the middle of the view, the centre moves along the line of sight to that
+   * landmark's depth. The picture does not change; the zoom then heads for what is seen instead of for an empty point. */
+  private anchorZoom() {
+    const now = performance.now();
+    const fresh = now - this.zoomT > 400;
+    this.zoomT = now;
+    if (!fresh || this.mode === 'fly' || this.tween || this.engine.follow) return;
+    const e = this.engine;
+    const cam = e.camera.position;
+    const t = this.controls.target;
+    const dT = cam.distanceTo(t);
+    // within the Galaxy its stars fill the space: an empty centre there is just a point among them
+    if (dT <= 0 || this.vT.copy(t).sub(cam).add(e.ctx.camAbs).length() < 5e4) return;
+    const dir = this.vD.copy(t).sub(cam).divideScalar(dT);
+    const lms = e.landmarks();
+    let near = Number.POSITIVE_INFINITY;
+    for (const l of lms) near = Math.min(near, l.pos.distanceTo(t));
+    if (near <= dT) return;
+    // the landmark closest to the middle of the view, within about 60 px of it
+    const tanMax = (60 * 2 * Math.tan((e.camera.fov * D2R) / 2)) / innerHeight;
+    let best = 0;
+    let bestTan = tanMax;
+    for (const l of lms) {
+      const v = this.vT.copy(l.pos).sub(cam);
+      const along = v.dot(dir);
+      if (along <= 0) continue;
+      const tn = Math.sqrt(Math.max(0, v.lengthSq() - along * along)) / along;
+      if (tn < bestTan) {
+        bestTan = tn;
+        best = along;
+      }
+    }
+    if (best > 0) {
+      t.copy(cam).addScaledVector(dir, best);
+      e.dirty();
+    }
+  }
+
   /** double click / tap: orbit -> that point becomes the centre and the camera moves in; fly -> turn to it */
   focusAt(x: number, y: number) {
     const r = this.ray(x, y);
@@ -621,7 +665,17 @@ export class Navigator {
       this.emit();
     }
     if (e.pointerType !== 'mouse') this.drag.t0 = { x: e.clientX, y: e.clientY, s: performance.now() };
-    if (this.mode !== 'fly') return;
+    if (this.mode !== 'fly') {
+      // a second finger: a pinch (zoom) begins
+      if (e.pointerType === 'touch') {
+        this.orbitTouches.add(e.pointerId);
+        if (this.orbitTouches.size === 2) {
+          this.zoomT = 0;
+          this.anchorZoom();
+        }
+      }
+      return;
+    }
     try {
       this.engine.canvas.setPointerCapture(e.pointerId);
     } catch {}
@@ -651,6 +705,7 @@ export class Navigator {
   };
 
   private pup = (e: PointerEvent) => {
+    this.orbitTouches.delete(e.pointerId);
     const dr = this.drag;
     if (dr.t0 && e.pointerType !== 'mouse') {
       const t = dr.t0;
@@ -684,6 +739,8 @@ export class Navigator {
   private wheel = (e: WheelEvent) => {
     if (this.mode !== 'fly') {
       this.tween = null;
+      if (e.deltaY < 0) this.anchorZoom();
+      else this.zoomT = performance.now();
       return;
     }
     e.preventDefault();
