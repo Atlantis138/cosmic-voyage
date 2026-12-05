@@ -44,6 +44,6 @@ pnpm e2e                                # 冒烟测试（先 build，会自动�
 ## 文档
 
 - [维护手册](docs/MAINTENANCE.md)：怎么上线、更新数据、升级依赖、定期检查、已知问题
-- [路线图](docs/ROADMAP.md)：目标、内容主线、里程碑与进度、以后的想法
+- [路线图](docs/ROADMAP.md)：目标、内容主线、进度、以后的想法
 - [技术架构](docs/ARCHITECTURE.md)：技术选型、坐标系与精度、数据格式、部署、决策记录
 - [数据格式](docs/DATA-FORMAT.md)：数据文件规格
