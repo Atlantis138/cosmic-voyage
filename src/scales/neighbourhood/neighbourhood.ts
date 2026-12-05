@@ -12,6 +12,7 @@ import { Store } from '../../engine/core/store';
 import { smoothstep } from '../../engine/core/units';
 import type { Engine, FrameContext, SceneModule } from '../../engine/render/engine';
 import { goTo } from '../common';
+import { LocalBubble } from './localBubble';
 import { Structures } from './structures';
 
 interface Sky {
@@ -22,13 +23,15 @@ interface Sky {
 export interface NeighbourhoodState {
   lines: boolean;
   names: boolean;
-  /** the illustrative structures (heliosphere, Oort cloud, Local Bubble, Radcliffe Wave) */
+  /** the illustrative structures (heliosphere, Oort cloud, Radcliffe Wave) */
   illus: boolean;
+  /** the Local Bubble's surface from the 3D dust map (derived) */
+  bubble: boolean;
 }
 
 export class NeighbourhoodModule implements SceneModule {
   readonly id = 'neighbourhood';
-  readonly store = new Store<NeighbourhoodState>({ lines: true, names: true, illus: true });
+  readonly store = new Store<NeighbourhoodState>({ lines: true, names: true, illus: true, bubble: true });
   readonly root = new Group();
   // faint grey-blue figures, thinner and dimmer than the orbits (after Solar-System-Explorer)
   private mat = new LineMaterial({
@@ -44,11 +47,14 @@ export class NeighbourhoodModule implements SceneModule {
   private sky = 0;
   private tmp = new Vector3();
   readonly structures: Structures;
+  readonly bubble: LocalBubble;
   ready = false;
 
   constructor(
     readonly engine: Engine,
     readonly url: string,
+    /** the `local-bubble` dataset ('' when it is not published) */
+    readonly bubbleUrl = '',
   ) {
     engine.scene.add(this.root);
     const at = new Vector3();
@@ -58,13 +64,17 @@ export class NeighbourhoodModule implements SceneModule {
       () => true,
     );
     this.root.add(this.structures.root);
+    this.bubble = new LocalBubble(engine, this.root, (v) => (out) => engine.anchorLocal('sun', out).add(v));
     this.store.subscribe(() => {
       this.structures.setOn(this.store.get().illus);
+      this.bubble.setOn(this.store.get().bubble);
       engine.dirty();
     });
   }
 
   async load() {
+    // the bubble is independent of the sky: a failure of one leaves the other
+    if (this.bubbleUrl) this.bubble.load(this.bubbleUrl).catch((err) => console.warn(err));
     if (!this.url) return;
     const r = await fetch(`${this.url}sky.json`);
     if (!r.ok) throw new Error(`sky.json ${r.status}`);
@@ -147,6 +157,7 @@ export class NeighbourhoodModule implements SceneModule {
     this.mat.resolution.set(innerWidth, innerHeight);
     if (this.lines) this.lines.visible = o > 0.005;
     this.structures.update(ctx);
+    this.bubble.update(ctx);
     return false;
   }
 }

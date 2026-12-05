@@ -90,7 +90,7 @@ export class App {
     );
     this.cosmic = new CosmicModule(e, url('cosmic-web'), this.bright);
     this.solar = new SolarModule(e, `${cfg.base}textures/`, url('small-bodies'));
-    this.neighbourhood = new NeighbourhoodModule(e, url('solar-neighbourhood'));
+    this.neighbourhood = new NeighbourhoodModule(e, url('solar-neighbourhood'), url('local-bubble'));
     e.add(this.solar);
     e.add(this.neighbourhood);
     e.add(this.galaxy);
@@ -276,6 +276,7 @@ export class App {
         else this.galaxy.store.set({ layers: this.galaxyLayers(only) });
       }
       if (sc.illus) this.neighbourhood.store.set({ illus: true });
+      if (sc.bubble) this.neighbourhood.store.set({ bubble: true });
       // small-body groups a scene is about: on for it, the reader's own choice back afterwards
       const sg = sc.solar?.groups;
       if (sg) {

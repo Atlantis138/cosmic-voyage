@@ -128,6 +128,9 @@ body {
 .lb.cl {
   color: #ffc9a8;
 }
+.lb.shell {
+  color: #f0b49e;
+}
 .lb.model {
   color: #a9c3ff;
 }

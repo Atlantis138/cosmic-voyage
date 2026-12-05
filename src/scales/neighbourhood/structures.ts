@@ -1,6 +1,7 @@
-// Illustrative structures around the Sun: the heliosphere, the (hypothetical) Oort cloud, the Local Bubble and the
-// course of the Radcliffe Wave, plus the names of the nearby star-forming clouds. The shells are sketches after the
-// literature, drawn as faint glowing outlines (never as points, which would look like measured objects).
+// Illustrative structures around the Sun: the heliosphere, the (hypothetical) Oort cloud and the course of the
+// Radcliffe Wave, plus the names of the nearby star-forming clouds. The shells are sketches after the literature, drawn
+// as faint glowing outlines (never as points, which would look like measured objects). The Local Bubble is drawn from
+// data instead (localBubble.ts).
 import {
   AdditiveBlending,
   BufferGeometry,
@@ -130,9 +131,6 @@ export class Structures {
     // flattened towards the ecliptic (the geometry's z is the ecliptic pole)
     this.shells[this.shells.length - 1].mesh.quaternion.copy(eclipticToFrameQuaternion());
     add([100000, 100000, 100000], 0.03, 2, AU, '#d8c69a', [0.02, 0.1, 1.6, 4], 0.12);
-    // Local Bubble: a cavity of hot thin gas ~300 pc across, open towards the halo (a "chimney"); Sun near its middle
-    add([170, 230, 140], 0.12, 3, 1, '#e8a088', [650, 950, 2500, 9000], 0.16);
-    this.shells[this.shells.length - 1].mesh.position.set(-20, 30, 10);
     // the Radcliffe Wave: through the clouds it links, from Canis Major to Cygnus X
     const pts = [
       [224, -2, 1150],
@@ -165,7 +163,6 @@ export class Structures {
     lab(STRUCT_NAMES.shock, nose.clone().multiplyScalar(90 * AU), (s) => s > H[1] && s < 600 * AU, 3);
     lab(STRUCT_NAMES.hills, new Vector3(20000 * AU, 0, 0), (s) => s > 3000 * AU && s < 0.3);
     lab(STRUCT_NAMES.oort, new Vector3(0, 0.49, 0), (s) => s > 0.1 && s < 2.5);
-    lab(STRUCT_NAMES.bubble, new Vector3(-20, 270, 10), (s) => s > 800 && s < 3000);
     lab(STRUCT_NAMES.wave, curve.getPoint(0.72), (s) => s > 400 && s < 2e4);
     for (const [name, l, b, d] of GROUPS)
       L.add({

@@ -90,6 +90,35 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
 
 每条记录 8 个 float32（小端）：半长轴 a（AU）、偏心率 e、倾角 i、升交点黄经 Ω、近日点幅角 ω、平近点角 M（以上角度单位为度）、历元（儒略日 − 2451545）、类别编号。与点云一样，文件整体随机打乱。
 
+## `cosmic-voyage/shell@1`：围绕太阳的封闭面
+
+用于本地泡的泡壁。一份 `manifest.json` 加一个二进制文件：
+
+```jsonc
+{
+  "schema": "cosmic-voyage/shell@1",
+  "frame": "sun-relative",          // 相对太阳的位置，三维引擎轴向（同 sky.json）
+  "unit": "pc",
+  "id": "local-bubble",
+  "kind": "derived",
+  "grid": { "lon": 180, "lat": 89, "step": 2, "poles": true },
+  "record": { "stride": 8, "quantum": 0.025, "wall": { "name": "log10_Ag", "min": -3, "max": 0 }, "thick": { "name": "thickness_pc" } },
+  "file": "shell.bin",
+  "count": 16022,                   // lon × lat + 2
+  "meta": { ... }                   // 来源、平滑尺度等，读取器不依赖
+}
+```
+
+顶点顺序：第 0 个是银河南极方向，然后从南到北 `lat` 行（银纬 −90 + step、−90 + 2 step……，不含两极），每行 `lon` 个顶点（银经 0、step、2 step……，绕一圈不重复），最后一个是北极方向。三角形由读取器按这个网格连接（`scales/neighbourhood/shellGrid.ts`）。
+
+每条记录 8 字节，小端序：
+
+| 偏移 | 类型 | 内容 |
+|---|---|---|
+| 0 | int16 ×3 | 相对太阳的位置 × `quantum`（pc） |
+| 6 | uint8 | 泡壁强度码，0–255 线性对应 `wall.min`–`wall.max` |
+| 7 | uint8 | 泡壁厚度（pc，最多 255），读取器目前不用 |
+
 ## 附表
 
 - 太阳邻域的 `sky.json`：星座连线 `constellations[{id, name, lines: [[x1,y1,z1,x2,y2,z2], ...], label: [x,y,z]}]`（相对太阳，pc）与亮星 `stars[[name, x, y, z, mag], ...]`。

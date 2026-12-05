@@ -463,6 +463,9 @@ function NbSec({ app, open }: { app: App; open: boolean }) {
       <Check on={nb.lines} set={(v) => app.neighbourhood.store.set({ lines: v })}>
         <Tag k="illustrative" /> {UI.consLines}
       </Check>
+      <Check on={nb.bubble} set={(v) => app.neighbourhood.store.set({ bubble: v })} title={UI.bubbleTitle}>
+        <Tag k="derived" /> {UI.bubble}
+      </Check>
       <Check on={nb.illus} set={(v) => app.neighbourhood.store.set({ illus: v })} title={UI.illusTitle}>
         <Tag k="illustrative" /> {UI.illus}
       </Check>
