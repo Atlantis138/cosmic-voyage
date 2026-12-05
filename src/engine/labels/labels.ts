@@ -129,9 +129,9 @@ interface Label extends LabelSpec {
 const MEASURE = 12;
 /** the type scale (px), see docs/ARCHITECTURE.md §4.8 */
 const NOTE_PX: Record<LabelTier, number> = { 1: 15, 2: 14, 3: 12, 4: 11 };
-const AREA_PX: Record<LabelTier, [number, number]> = { 1: [14, 28], 2: [12.5, 20], 3: [12, 16], 4: [11, 13] };
-const LINE_PX: Record<LabelTier, number> = { 1: 14, 2: 13, 3: 12, 4: 11 };
-const SKY_PX: Record<LabelTier, number> = { 1: 15, 2: 13, 3: 12, 4: 11 };
+const AREA_PX: Record<LabelTier, [number, number]> = { 1: [13, 20], 2: [12, 17], 3: [11.5, 14.5], 4: [11, 12.5] };
+const LINE_PX: Record<LabelTier, number> = { 1: 13, 2: 12.5, 3: 12, 4: 11 };
+const SKY_PX: Record<LabelTier, number> = { 1: 14, 2: 12.5, 3: 12, 4: 11 };
 /** letter spacing (em) of each inscription form: the characters spread as on a map */
 const TRACK: Record<Form, number> = { note: 0, area: 0.15, line: 0.12, sky: 0.3 };
 /** opacity of line and sky inscriptions (an area's comes from its size) */
@@ -571,9 +571,9 @@ export class LabelLayer {
     const [mw, mh] = this.size(l);
     const tr = TRACK[form];
     if (form === 'area') {
-      // on a small screen the largest sizes are not reached: 6.5% of its shorter side at most
+      // on a small screen the largest sizes are not reached: 4.5% of its shorter side at most
       const [min, max] = AREA_PX[tier];
-      const fit = inscriptionFit(rPx, l.n, tr, min, Math.max(min, Math.min(max, 0.065 * screen)), screen);
+      const fit = inscriptionFit(rPx, l.n, tr, min, Math.max(min, Math.min(max, 0.045 * screen)), screen);
       if (!fit) return false;
       l.font = fit.size;
       l.alpha = fit.alpha;

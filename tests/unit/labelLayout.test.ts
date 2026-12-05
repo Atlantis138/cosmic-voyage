@@ -36,7 +36,7 @@ describe('label layout', () => {
     const mid = inscriptionFit(60, 3, 0.15, 14, 28, 800);
     const big = inscriptionFit(300, 3, 0.15, 14, 28, 800);
     expect(small?.size).toBe(14);
-    expect(mid?.size).toBeCloseTo((1.6 * 60) / (3 * 1.15));
+    expect(mid?.size).toBeCloseTo((1.1 * 60) / (3 * 1.15));
     expect(big?.size).toBe(28);
     // a large structure's name is fainter than a mid-sized one's, never brighter than 0.9
     expect(mid?.alpha).toBeCloseTo(0.9);

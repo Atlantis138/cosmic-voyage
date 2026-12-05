@@ -50,7 +50,7 @@ export const centredBox = (x: number, y: number, w: number, h: number): Box => [
 
 /**
  * Font size and opacity of an area inscription from the radius its structure takes on screen (rPx), for a name of n
- * characters set with `tracking` (em) between them. The name spans about 0.8 of the structure's diameter, between
+ * characters set with `tracking` (em) between them. The name spans about half the structure's diameter, between
  * `min` and `max` px: a structure too small to hold the name even at `min` fades it out (null once gone), one
  * outgrowing the screen (`screen`, its shorter side) fades it too. A large structure's name is set fainter (0.6) than
  * a small one's (0.9): large type is legible at lower contrast and should not dominate.
@@ -63,7 +63,7 @@ export function inscriptionFit(
   max: number,
   screen: number,
 ): { size: number; alpha: number } | null {
-  const fit = (1.6 * rPx) / (Math.max(1, n) * (1 + tracking));
+  const fit = (1.1 * rPx) / (Math.max(1, n) * (1 + tracking));
   if (!(fit > 0.6 * min)) return null;
   const size = Math.min(max, Math.max(min, fit));
   const alpha =
