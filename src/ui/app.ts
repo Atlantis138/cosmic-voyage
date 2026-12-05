@@ -85,6 +85,7 @@ export class App {
         galaxy: url('gaia-dr4-galaxy'),
         neighbourhood: url('solar-neighbourhood') || undefined,
         clusters: url('open-clusters') || undefined,
+        masers: url('vlbi-masers') || undefined,
       },
       this.bright,
     );
@@ -263,7 +264,14 @@ export class App {
       if (!v) return false;
       v.look?.();
       const g = sc.galaxy ?? {};
-      this.galaxy.store.set({ focus: sc.focus ?? [], model: false, neb: true, near: sc.near ?? this.settings.get().near, ...g });
+      this.galaxy.store.set({
+        focus: sc.focus ?? [],
+        model: false,
+        masers: false,
+        neb: true,
+        near: sc.near ?? this.settings.get().near,
+        ...g,
+      });
       const only = sc.layers ?? (sc.extra && [...(v.scale === 'cosmic' ? this.cosmicOn() : GALAXY_LAYERS_ON), ...sc.extra]);
       if (only) {
         if (v.scale === 'cosmic') this.cosmic.store.set({ layers: this.cosmicLayers(only) });
@@ -330,6 +338,7 @@ export class App {
       layers: this.galaxyLayers(),
       focus: [],
       model: false,
+      masers: false,
       sig: 0,
       lumEx: 0,
       near: this.settings.get().near,

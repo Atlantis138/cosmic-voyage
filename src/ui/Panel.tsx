@@ -5,7 +5,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 import { CHAPTERS, SCENES, TOURS } from '../content/scenes';
 import { LAYER_TEXT as CL, OVERLAY_TEXT } from '../content/strings/zh/cosmic';
-import { LAYER_TEXT as GL, METHOD } from '../content/strings/zh/galaxy';
+import { LAYER_TEXT as GL, MASER_LAYER, METHOD } from '../content/strings/zh/galaxy';
 import { SITE } from '../content/strings/zh/site';
 import { SMALL_GROUPS } from '../content/strings/zh/solar';
 import {
@@ -560,6 +560,11 @@ function GalaxySec({ app, open }: { app: App; open: boolean }) {
       <Check on={g.neb} set={(v) => app.galaxy.store.set({ neb: v })}>
         <Tag k="illustrative" /> {UI.neb}
       </Check>
+      {app.galaxy.urls.masers && (
+        <Check on={g.masers} set={(v) => app.galaxy.store.set({ masers: v })}>
+          <Tag k="measured" /> {MASER_LAYER}
+        </Check>
+      )}
       <Check on={g.model} set={(v) => app.galaxy.store.set({ model: v })}>
         <Tag k="illustrative" /> {UI.model}
       </Check>

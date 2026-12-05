@@ -6,7 +6,7 @@ kind: measured
 scales: [local-group, cosmic]
 order: 4
 data: { version: 2026-12-04-62f01fc0 }
-summary: 本星系群、近邻星系、2M++、Cosmicflows-4、SDSS、DESI、BOSS/eBOSS 与类星体约 800 万个天体，以及超星系团轮廓、宇宙纤维、空洞与宇宙微波背景。
+summary: 本星系群、近邻星系、2M++、Cosmicflows-4、SDSS、DESI、BOSS/eBOSS 与类星体约 651 万条天体点记录，以及超星系团轮廓、宇宙纤维、空洞与宇宙微波背景。
 sources:
 
 - cite: McConnachie (2012), AJ 144, 4（本星系群）
@@ -40,6 +40,12 @@ sources:
 ---
 
 这一数据集来自本站作者此前的“三维宇宙地图”页面（my-pages/cosmic-web/map3d），由 `pipeline/convert_legacy.py` 换算到秒差距并改写为 points@2 格式。宇宙学参数 H₀ = 70 km/s/Mpc、Ωm = 0.3，距离为共动距离。
+
+## 点数与红移来源
+
+当前版本有约 651 万条天体点记录，每个图层只计一套上帝之指坐标。这一计数也包含单供对照的 Cosmicflows-4 图层，其中有对象与其他巡天重叠。预先生成的备选坐标和用于绘制空洞的点另计。
+
+DESI 亮星系图层使用 DR1 星系群目录。除 DESI 和 SDSS 光谱红移外，该目录也为部分缺少可靠光谱的目标赋予红移，以辅助识别星系群。站点目前的发布数据只保留坐标、颜色和星等。[DESI BGS 星系群目录](https://data.desi.lbl.gov/doc/releases/dr1/vac/bgs-groups/)
 
 ## 局限
 

@@ -339,6 +339,12 @@ summary['notes']['sdss'] = {'n': int(k.sum()), 'dup_2mpp_or_desi': int(dup.sum()
 k = ~dupd
 write_layer('desi', fogparts(to3(ug_d[k], d_fogd[k]), to3(ug_d[k], d_rawd[k]), d_gr[k], d_M[k]))
 summary['notes']['desi'] = {'n': int(k.sum()), 'dup_2mpp': int(dupd.sum()), 'groups>=2': int((nmem >= 2).sum())}
+# Keep the raw flags: the release documentation describes both neighbour and photometric assignments.
+if 'Z_ASSIGNED_FLAG' in g.dtype.names:
+    flags, counts = np.unique(g['Z_ASSIGNED_FLAG'][k], return_counts=True)
+    provenance = {str(int(flag)): int(count) for flag, count in zip(flags, counts)}
+    manifest['layers']['desi']['z_assigned_flag_counts'] = provenance
+    summary['notes']['desi']['z_assigned_flag_counts'] = provenance
 u_bgs = ug_d
 
 # ================================================================= deep tracers

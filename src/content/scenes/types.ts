@@ -25,7 +25,7 @@ export interface Scene {
   /** 这一场景的亮度模式；不写则用读者自己选的 */
   mode?: BrightMode;
   /** 银河尺度的设置 */
-  galaxy?: { sig?: number; lumEx?: number; model?: boolean; neb?: boolean };
+  galaxy?: { sig?: number; lumEx?: number; model?: boolean; masers?: boolean; neb?: boolean };
   /** 突出近邻恒星（暗的近邻恒星提亮、背景调暗）；不写则用读者自己的设置 */
   near?: boolean;
   /** 太阳系尺度的设置：groups = 打开这些小天体星表分组（0 近地、1 内主带、2 主带、3 特洛伊、4 半人马、5 海外天体） */
