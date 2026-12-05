@@ -553,7 +553,7 @@ export class CosmicModule implements SceneModule {
     e.labels.add({
       text: MW_NAME,
       kind: 'mw',
-      shape: 'area',
+      shape: 'auto',
       tier: 1,
       radius: 15000,
       pr: 10,
@@ -562,13 +562,13 @@ export class CosmicModule implements SceneModule {
       go: () => goTo(e, () => e.toLocal(new Vector3()), 1.2e5),
     });
     const PR: Record<string, number> = { huge: 9, big: 8, gal: 6, sc: 6.5, cl: 5.5, grp: 5, void: 5.2 };
-    // how each class is named: clusters and galaxies as points, superclusters, voids and groups across their extent
-    // (typical radii, pc; set as points while small on screen)
+    // how each class is named: galaxies, groups and clusters as notes; superclusters and voids inscribed across their
+    // extent (typical radii, pc), notes while small on screen
     const FORM: Record<string, Pick<LabelSpec, 'shape' | 'tier' | 'radius'>> = {
-      huge: { shape: 'area', tier: 1, radius: 80 * MPC },
-      sc: { shape: 'area', tier: 2, radius: 25 * MPC },
-      void: { shape: 'area', tier: 2, radius: 20 * MPC },
-      grp: { shape: 'area', tier: 3, radius: 1 * MPC },
+      huge: { shape: 'auto', tier: 1, radius: 80 * MPC },
+      sc: { shape: 'auto', tier: 2, radius: 25 * MPC },
+      void: { shape: 'auto', tier: 2, radius: 20 * MPC },
+      grp: { tier: 3 },
       big: { tier: 2 },
       cl: { tier: 3 },
       gal: { tier: 3 },

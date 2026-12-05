@@ -74,6 +74,8 @@ export class LocalBubble {
   private radius: Float32Array | null = null;
   private cam = new Vector3();
   private on = true;
+  /** 0..1: how far the view scale has brought the wall in */
+  private shown = 0;
 
   constructor(
     readonly engine: Engine,
@@ -124,8 +126,8 @@ export class LocalBubble {
       radius: 170,
       pr: 8,
       pos: this.sunAt(new Vector3()),
-      // wide: the label fades by its size on screen (an area)
-      rule: (ctx) => this.on && ctx.s > 300 && ctx.s < 1e4,
+      // named while the wall is drawn (the inscription also fades by its size on screen)
+      rule: () => this.on && this.shown > 0.3,
     });
     this.engine.dirty();
   }
@@ -145,7 +147,8 @@ export class LocalBubble {
     const p = v.length() / radius[shellVertexAt(grid, v.x, v.y, v.z)];
     const near = smoothstep(0.08, 0.4, Math.abs(p - 1)) * (p < 1 ? 0.6 : 1);
     const hdr = this.engine.hdr ? 1 : 2;
-    const o = this.on ? OP * smoothstep(a, b, s) * (1 - smoothstep(c, d, s)) * near * hdr : 0;
+    this.shown = smoothstep(a, b, s) * (1 - smoothstep(c, d, s));
+    const o = this.on ? OP * this.shown * near * hdr : 0;
     this.mat.uniforms.uOp.value = o;
     mesh.visible = o > 0.003;
   }

@@ -39,6 +39,8 @@ interface Shell {
   op: number;
   /** semi-axes (pc, in the mesh's own frame): to tell how close the camera is to the surface */
   r: Vector3;
+  /** 0..1: how far the view scale has brought it in (its name shows above 0.3) */
+  k: number;
 }
 
 function shellMat(col: string): ShaderMaterial {
@@ -105,7 +107,7 @@ export class Structures {
         mesh.position.copy(dir).multiplyScalar(shift);
       }
       this.root.add(mesh);
-      this.shells.push({ mesh, mat, range, op, r: new Vector3(...r).multiplyScalar(unit) });
+      this.shells.push({ mesh, mat, range, op, r: new Vector3(...r).multiplyScalar(unit), k: 0 });
     };
     const H: Shell['range'] = [15 * AU, 60 * AU, 3000 * AU, 12000 * AU];
     // heliopause ~120 AU at the nose, a tail downwind; the termination shock inside it, ~90 AU, nearly round
@@ -118,23 +120,27 @@ export class Structures {
     add([100000, 100000, 100000], 0.03, 2, AU, '#d8c69a', [0.02, 0.1, 1.6, 4], 0.12);
     // labels
     const L = engine.labels;
-    // the shells are areas around the Sun: named above it (the Sun's own name is at the centre), sized with the shell
-    const lab = (text: string, radius: number, show: (s: number) => boolean, tier: 1 | 2 = 1) =>
+    // the shells are areas around the Sun: inscribed above it (the Sun's own name is at the centre), in their own
+    // colour, sized with the shell
+    // named while the shell is drawn (shells in the order added: heliopause, termination shock, Hills, Oort)
+    const lab = (text: string, radius: number, shell: number, tier: 1 | 2 | 3, cls = '') =>
       L.add({
         text,
         kind: 'illus',
+        className: cls,
         shape: 'area',
         at: 'top',
         radius,
         tier,
         pos: sunAt(new Vector3()),
-        rule: (ctx) => on() && this.on && show(ctx.s),
+        rule: () => on() && this.on && this.shells[shell].k > 0.3,
       });
-    lab(STRUCT_NAMES.helio, 140 * AU, (s) => s > H[1] && s < H[2]);
-    lab(STRUCT_NAMES.shock, 90 * AU, (s) => s > H[1] && s < 600 * AU, 2);
-    lab(STRUCT_NAMES.hills, 20000 * AU, (s) => s > 3000 * AU && s < 0.3);
-    lab(STRUCT_NAMES.oort, 100000 * AU, (s) => s > 0.1 && s < 2.5);
-    // moving groups and clusters: points; the molecular clouds: areas some tens of parsecs across
+    lab(STRUCT_NAMES.helio, 140 * AU, 0, 2);
+    lab(STRUCT_NAMES.shock, 90 * AU, 1, 3);
+    lab(STRUCT_NAMES.hills, 20000 * AU, 2, 2, 'oort');
+    lab(STRUCT_NAMES.oort, 100000 * AU, 3, 1, 'oort');
+    // moving groups, clusters and the molecular clouds: notes (the clouds are a few tens of parsecs across, small
+    // beside the distances they are seen over)
     for (const [name, l, b, d] of GROUPS)
       L.add({
         text: name,
@@ -147,8 +153,6 @@ export class Structures {
       L.add({
         text: name,
         kind: 'cl',
-        shape: 'area',
-        radius: 20,
         pr: 5,
         pos: sunAt(galacticToHelio(l, b, d)),
         rule: (ctx) => on() && ctx.s > 60 && ctx.s < 6000,
@@ -170,7 +174,8 @@ export class Structures {
       // never fills the screen edge-on; seen from inside, a little fainter
       const p = sh.mesh.worldToLocal(this.cam.copy(this.engine.camera.position)).divide(sh.r).length();
       const near = smoothstep(0.08, 0.4, Math.abs(p - 1)) * (p < 1 ? 0.6 : 1);
-      const o = this.on ? sh.op * smoothstep(a, b, s) * (1 - smoothstep(c, d, s)) * near * hdr : 0;
+      sh.k = smoothstep(a, b, s) * (1 - smoothstep(c, d, s));
+      const o = this.on ? sh.op * sh.k * near * hdr : 0;
       sh.mat.uniforms.uOp.value = o;
       sh.mesh.visible = o > 0.003;
     }

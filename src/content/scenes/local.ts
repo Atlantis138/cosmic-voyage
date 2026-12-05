@@ -1,4 +1,5 @@
 // 第二章 太阳近邻：从地球上看到的星空，到太阳所在的本地泡与拉德克利夫波。
+import { GROUPS, NEAR_STARS, STRUCT_NAMES } from '../strings/zh/neighbourhood';
 import type { Scene } from './types';
 
 export const LOCAL_SCENES: Scene[] = [
@@ -14,6 +15,7 @@ export const LOCAL_SCENES: Scene[] = [
   {
     id: 'nearby',
     chapter: 'local',
+    labels: [NEAR_STARS[0][0]],
     near: true,
     title: '最近的恒星',
     text: '离太阳最近的是半人马座 α：三颗星，在 4.2 到 4.4 光年外，其中暗弱的红矮星比邻星最近。如果太阳缩成一粒米，它在约 140 千米外：恒星之间几乎全是空的。几十光年内的近邻大多是比太阳暗得多的红矮星，肉眼一颗也看不见。',
@@ -23,6 +25,7 @@ export const LOCAL_SCENES: Scene[] = [
   {
     id: 'hyades',
     chapter: 'local',
+    labels: [GROUPS[0][0], GROUPS[1][0]],
     near: true,
     title: '星团与移动星群',
     text: '恒星是成群诞生的。离太阳最近的星团是毕星团：153 光年外，约 6 亿岁，几百颗成员，金牛座的“V”字就是它。北斗七星中间的五颗属于更松散的大熊座移动星群：约 80 光年外，它们同时诞生，至今仍以同样的速度一起运动。星团会慢慢散开、混入银盘：太阳当年诞生的星团，早已散尽。',
@@ -44,6 +47,7 @@ export const LOCAL_SCENES: Scene[] = [
     id: 'bubble',
     chapter: 'local',
     derived: true,
+    labels: [STRUCT_NAMES.bubble],
     extra: ['ocy'],
     focus: ['ocy', 'ob'],
     title: '本地泡',
@@ -56,9 +60,11 @@ export const LOCAL_SCENES: Scene[] = [
     chapter: 'local',
     layers: ['ocy', 'ob'],
     derived: true,
+    labels: [STRUCT_NAMES.wave],
     title: '恒星摇篮：拉德克利夫波',
     text: '大犬座、猎户座、金牛座、英仙座、仙王座、天鹅座这些恒星摇篮并非随意散布，而是连成一道长约 9000 光年、上下起伏的“波”，这就是 2020 年发现的拉德克利夫波。刚诞生不久的年轻星团和大质量星还留在分子云旁，勾出了它的形状。',
-    legend: '只显示年轻疏散星团（不到 4000 万岁）与 O、B 型星；淡蓝色曲线是按分子云与年轻星团拟合的波形。',
+    legend:
+      '只显示年轻疏散星团（不到 4000 万岁）与 O、B 型星；淡蓝色虚线是按分子云与年轻星团拟合的波形（模型，不是一条看得见的实体）。',
     more: '在天球上看，这些分子云散在全天各处，19 世纪起被归为一圈倾斜的“古德带”。直到 Gaia 测出了距离，Alves 等人画出三维尘埃图，才看出它们其实连成一线。',
   },
 ];

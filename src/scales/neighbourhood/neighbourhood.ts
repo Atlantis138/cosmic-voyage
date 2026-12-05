@@ -99,7 +99,7 @@ export class NeighbourhoodModule implements SceneModule {
       e.labels.add({
         text: CONSTELLATIONS[c.id] || c.name,
         kind: 'cons',
-        // a region of the sky: spaced out, no marker
+        // a region of the sky: an inscription, spaced out, no marker
         shape: 'sky',
         tier: 3,
         pr: 3.5,
@@ -125,7 +125,7 @@ export class NeighbourhoodModule implements SceneModule {
     }
     // the brightest stars: named when seen from near the Sun, or close to the star itself
     for (const s of sky.stars) {
-      if (s[4] > 4) continue;
+      if (s[4] > 4 || !s[0]) continue;
       const v = [s[1], s[2], s[3]];
       e.labels.add({
         text: s[0],
