@@ -62,10 +62,15 @@ body {
 .scalebar {
   z-index: 1;
 }
-/* ---------------- labels (docs/ARCHITECTURE.md §4.8) ----------------
-   .lb is a zero-size box at the label's anchor; .tx is the text. The shape (point, area, line, sky) says what kind of
-   thing it names, the form (f-*) how it is set this frame (an area small on screen is set as a point), the tier (t1-t4)
-   its weight; the font size is set by the label layer. The kind gives the colour: the colour of the thing in the view. */
+/* ---------------- labels (docs/ARCHITECTURE.md §4.8, D61) ----------------
+   Two planes: inscriptions (.lab-ins) beneath, notes (.lab-notes) above. .lb is a zero-size box at the label's anchor;
+   .tx is the text. Font size, letter spacing, place and opacity are set by the label layer (engine/labels); the tier
+   (t1-t4) gives the weight, the kind the colour: the colour of the thing in the view. System fonts only. */
+.lab-ins,
+.lab-notes {
+  position: absolute;
+  inset: 0;
+}
 .lb {
   position: absolute;
   left: 0;
@@ -76,10 +81,6 @@ body {
   line-height: 1.3;
   color: #c9d4e6;
   opacity: 0;
-  transition: opacity 0.25s;
-  text-shadow:
-    0 0 3px #000,
-    0 0 6px #000;
 }
 .lb .tx {
   position: absolute;
@@ -87,20 +88,19 @@ body {
   top: 0;
   transform: translate(-50%, -50%);
 }
-/* point: a marker on the object, the text on the free side */
-.lb.f-point .tx {
+/* notes: a marker on the object and the name beside it, a dark halo so it reads over anything */
+.lb.note {
+  text-shadow:
+    0 0 3px #000,
+    0 0 6px #000;
+}
+.lb.note .tx {
   transform: translate(7px, -50%);
 }
-.lb.f-point.s-l .tx {
+.lb.note.s-l .tx {
   transform: translate(calc(-100% - 7px), -50%);
 }
-.lb.f-point.s-t .tx {
-  transform: translate(-50%, calc(-100% - 7px));
-}
-.lb.f-point.s-b .tx {
-  transform: translate(-50%, 7px);
-}
-.lb.f-point::before {
+.lb.note::before {
   content: "";
   position: absolute;
   left: -2px;
@@ -111,7 +111,7 @@ body {
   background: currentColor;
   opacity: 0.7;
 }
-.lb.go.f-point::before {
+.lb.go.note::before {
   left: -3px;
   top: -3px;
   width: 6px;
@@ -120,36 +120,43 @@ body {
   border: 1px solid currentColor;
   box-sizing: border-box;
 }
-.lb.go.hover {
+.lb.note.go.hover {
   color: #fff;
 }
-/* area, sky, line: no marker; the characters spaced out as on a map (the padding balances the last letter's space).
-   The spacing must match SPACING in engine/labels/labels.ts, which reckons the text's width from it */
-.lb.f-area .tx {
-  letter-spacing: 0.22em;
-  padding-left: 0.22em;
-}
-.lb.f-sky .tx {
-  letter-spacing: 0.4em;
-  padding-left: 0.4em;
-  opacity: 0.8;
-}
-.lb.f-line .tx {
-  letter-spacing: 0.15em;
-  padding-left: 0.15em;
-}
-/* tiers: structures light and large, major objects bright, notes muted */
-.lb.t1 {
-  color: #e6ecf8;
-}
-.lb.t2 {
-  color: #eef3ff;
+.lb.note.t1,
+.lb.note.t2 {
   font-weight: 500;
 }
-.lb.t4 {
+.lb.note.t4 {
   color: #8c99b3;
 }
-/* kinds: the colour of the thing in the view */
+/* the best-known names: a step brighter and firmer */
+.lb.note.fam {
+  font-weight: 600;
+}
+/* inscriptions: lettering in the picture, the colour of the structure, no outline: a soft glow of their own colour and
+   a faint shadow keep them legible without lifting them off the picture */
+.lb.ins {
+  font-weight: 400;
+  text-shadow:
+    0 0 6px color-mix(in srgb, currentColor 35%, transparent),
+    0 0 2px rgb(0 0 0 / 0.55);
+}
+.lb.ins.t1 {
+  font-weight: 500;
+}
+.lb.f-line .tx.gl > span {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+/* models and sketches (fitted curves, the arms, the illustrative shells) in italic: drawn, not seen */
+.lb.ins.model,
+.lb.ins.illus,
+.lb.ins.struct {
+  font-style: italic;
+}
+/* kinds: the colour of the thing in the view (inscriptions a little lighter than the structure itself) */
 .lb.star {
   color: #ffe9c4;
 }
@@ -162,18 +169,23 @@ body {
 .lb.place {
   color: #d9c8f0;
 }
+.lb.big {
+  color: #eef3ff;
+}
 .lb.shell {
-  color: #f2b39c;
+  color: #e8968a;
 }
 .lb.struct {
-  color: #a8dcff;
+  color: #9fd2f5;
 }
 .lb.illus {
-  color: #9fd8ff;
-  font-style: italic;
+  color: #9cc9e4;
+}
+.lb.illus.oort {
+  color: #d6c49a;
 }
 .lb.model {
-  color: #a9c3ff;
+  color: #a3bdf5;
 }
 .lb.ring {
   color: #7d8aa3;
@@ -185,10 +197,17 @@ body {
   color: #ff8f73;
 }
 .lb.cons {
-  color: #8fb3e8;
+  color: #86a6d8;
 }
 .lb.void {
-  color: #9aa6bd;
+  color: #8f9bb3;
+}
+.lb.sc,
+.lb.huge {
+  color: #c9bdf0;
+}
+.lb.mw {
+  color: #e9dcc0;
 }
 
 /* ---------------- interface over the canvas ---------------- */

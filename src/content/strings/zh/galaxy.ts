@@ -95,8 +95,6 @@ export const PLACE_NAMES: Record<string, string> = {
   lmc: '大麦哲伦云',
   smc: '小麦哲伦云',
   sgrStream: '人马座星流',
-  orion: '猎户座星协',
-  carina: '船底座 OB 星协',
   cygnus: '天鹅座 OB 星协',
   scocen: '天蝎–半人马星协',
   pleiades: '昴星团',

@@ -4,6 +4,7 @@
 import { Vector3 } from 'three';
 import { CHAPTERS, SCENE_BY_ID, type Scene, TOURS, type TourId } from '../content/scenes';
 import { VIEWS as COSMIC_VIEW_NAMES } from '../content/strings/zh/cosmic';
+import { fameOf } from '../content/strings/zh/fame';
 import { SCALES } from '../content/strings/zh/ui';
 import { Store } from '../engine/core/store';
 import type { ViewSpec } from '../engine/nav/navigator';
@@ -78,6 +79,8 @@ export class App {
   ) {
     const e = new Engine(canvas, labels);
     this.engine = e;
+    // the best-known names first where labels compete for room (docs/ARCHITECTURE.md §4.8)
+    e.labels.fameOf = fameOf;
     const url = (id: string) => (cfg.versions[id] ? `${cfg.base}data/${id}/${cfg.versions[id]}/` : '');
     this.galaxy = new GalaxyModule(
       e,
@@ -277,6 +280,7 @@ export class App {
         if (v.scale === 'cosmic') this.cosmic.store.set({ layers: this.cosmicLayers(only) });
         else this.galaxy.store.set({ layers: this.galaxyLayers(only) });
       }
+      this.engine.labels.emphasis = new Set(sc.labels ?? []);
       if (sc.illus) this.neighbourhood.store.set({ illus: true });
       if (sc.derived) this.neighbourhood.store.set({ derived: true });
       // small-body groups a scene is about: on for it, the reader's own choice back afterwards
@@ -330,6 +334,7 @@ export class App {
     if (!c?.s0 || this.caption.get().tour || this.engine.nav.flying) return;
     if (Math.abs(Math.log10(s / c.s0)) < 1.3) return;
     this.cur = null;
+    this.engine.labels.emphasis = new Set();
     this.status.set({ view: '' });
     this.caption.set({ hint: '' });
     const sc = c.scene;

@@ -1,52 +1,111 @@
 import { describe, expect, it } from 'vitest';
-import { alongPath, areaSize, overlaps, pointBox, turnedBox } from '../../src/engine/labels/layout';
+import {
+  autoForm,
+  bestPlace,
+  type Glyph,
+  glyphsAlong,
+  inscriptionFit,
+  noteBox,
+  overlapShare,
+  overlaps,
+  pathRuns,
+  readsFlipped,
+  runLength,
+  runParam,
+} from '../../src/engine/labels/layout';
 
 describe('label layout', () => {
-  it('puts a point label on each side of its marker', () => {
-    const r = pointBox(100, 100, 40, 14, 'r');
-    const l = pointBox(100, 100, 40, 14, 'l');
-    const t = pointBox(100, 100, 40, 14, 't');
-    const b = pointBox(100, 100, 40, 14, 'b');
+  it('puts a note on either side of its marker, clear of it', () => {
+    const r = noteBox(100, 100, 40, 14, 'r');
+    const l = noteBox(100, 100, 40, 14, 'l');
     expect(r[0]).toBeGreaterThan(100);
     expect(l[2]).toBeLessThan(100);
-    expect(t[3]).toBeLessThan(100);
-    expect(b[1]).toBeGreaterThan(100);
-    for (const x of [r, l, t, b]) expect(x[0] <= 100 && x[2] >= 100 && x[1] <= 100 && x[3] >= 100).toBe(false);
     expect(overlaps(r, l)).toBe(false);
   });
 
-  it('bounds a turned text', () => {
-    const flat = turnedBox(0, 0, 100, 10, 0);
-    const up = turnedBox(0, 0, 100, 10, Math.PI / 2);
-    expect(flat[2] - flat[0]).toBeCloseTo(104);
-    expect(up[3] - up[1]).toBeCloseTo(104);
+  it('measures how much of the smaller box two boxes share', () => {
+    expect(overlapShare([0, 0, 10, 10], [20, 20, 30, 30])).toBe(0);
+    expect(overlapShare([0, 0, 10, 10], [5, 0, 15, 10])).toBeCloseTo(0.5);
+    expect(overlapShare([0, 0, 100, 100], [10, 10, 20, 20])).toBe(1);
   });
 
-  it('sizes an area label with its structure, as a point when small, fading when it fills the screen', () => {
-    expect(areaSize(10, 800, 13, 22)).toBeNull();
-    const mid = areaSize(100, 800, 13, 22);
-    expect(mid?.size).toBe(16);
-    expect(mid?.fade).toBe(1);
-    expect(areaSize(400, 800, 13, 22)?.size).toBe(22);
-    expect(areaSize(2000, 800, 13, 22)?.fade).toBe(0);
+  it('sizes an area inscription with its structure, between its sizes, fading when too small or too large', () => {
+    // 3 characters, tracking 0.15, sizes 14..28, screen 800
+    expect(inscriptionFit(5, 3, 0.15, 14, 28, 800)).toBeNull();
+    const small = inscriptionFit(30, 3, 0.15, 14, 28, 800);
+    const mid = inscriptionFit(60, 3, 0.15, 14, 28, 800);
+    const big = inscriptionFit(300, 3, 0.15, 14, 28, 800);
+    expect(small?.size).toBe(14);
+    expect(mid?.size).toBeCloseTo((1.6 * 60) / (3 * 1.15));
+    expect(big?.size).toBe(28);
+    // a large structure's name is fainter than a mid-sized one's, never brighter than 0.9
+    expect(mid?.alpha).toBeCloseTo(0.9);
+    expect(big!.alpha).toBeLessThan(mid!.alpha);
+    expect(big!.alpha).toBeGreaterThan(0.55);
+    // filling the screen many times over: gone
+    expect(inscriptionFit(2000, 3, 0.15, 14, 28, 800)).toBeNull();
   });
 
-  it('places a text along the visible part of a path, upright, nearest the centre', () => {
-    // a straight line from right to left across the screen: the text reads left to right (angle 0, not pi)
+  it('switches an auto label between note and inscription with a band between', () => {
+    expect(autoForm(20, 'ins')).toBe('note');
+    expect(autoForm(80, 'note')).toBe('ins');
+    expect(autoForm(50, 'note')).toBe('note');
+    expect(autoForm(50, 'ins')).toBe('ins');
+  });
+
+  it('sets the characters of a name along a curve, upright, in reading order', () => {
+    // a straight line from right to left across the screen
     const xs = [900, 700, 500, 300, 100];
     const ys = [400, 400, 400, 400, 400];
-    const ps = alongPath(xs, ys, [true, true, true, true, true], 5, 120, 520, 300);
-    const p = ps[0];
-    expect(ps.length).toBeGreaterThan(1);
-    // nearest the centre first
-    for (let i = 1; i < ps.length; i++) expect(ps[i].d).toBeGreaterThanOrEqual(ps[i - 1].d);
-    expect(Math.abs(p!.a)).toBeLessThan(1e-9);
-    expect(p!.x).toBeGreaterThan(450);
-    expect(p!.x).toBeLessThan(600);
-    // only a short stretch visible: no room
-    expect(alongPath(xs, ys, [true, true, false, false, false], 5, 300, 520, 300)).toEqual([]);
-    // a diagonal stays within (-90, 90] degrees
-    const d = alongPath([0, 100, 200], [200, 100, 0], [true, true, true], 3, 60, 100, 100)[0];
-    expect(d.a).toBeCloseTo(-Math.PI / 4);
+    const runs = pathRuns(xs, ys, [true, true, true, true, true], 5);
+    expect(runs.length).toBe(1);
+    const r = runs[0];
+    const adv = [14, 14, 14, 14];
+    const flip = readsFlipped(xs, ys, r, 400, 56, false);
+    expect(flip).toBe(true);
+    const g = glyphsAlong(xs, ys, r, 400, adv, flip, [] as Glyph[]);
+    expect(g).not.toBeNull();
+    // reads left to right: x increasing, each character upright (angle 0 modulo 2 pi)
+    for (let k = 1; k < 4; k++) expect(g![k].x).toBeGreaterThan(g![k - 1].x);
+    for (const c of g!) expect(Math.cos(c.a)).toBeCloseTo(1);
+    // the reading direction changes only past a margin
+    const steep = pathRuns([500, 499], [0, 800], [true, true], 2)[0];
+    expect(readsFlipped([500, 499], [0, 800], steep, 400, 56, false)).toBe(false);
+    expect(readsFlipped([500, 499], [0, 800], steep, 400, 56, true)).toBe(true);
+    // no room at the very end of the run
+    expect(glyphsAlong(xs, ys, r, 10, adv, flip, [])).toBeNull();
+  });
+
+  it('turns the characters along a bend', () => {
+    // a right angle: along x, then down
+    const xs = [0, 200, 200];
+    const ys = [0, 0, 200];
+    const r = pathRuns(xs, ys, [true, true, true], 3)[0];
+    const g = glyphsAlong(xs, ys, r, 200, [20, 20, 20, 20, 20, 20], false, [])!;
+    expect(g[0].a).toBeCloseTo(0);
+    expect(g[5].a).toBeCloseTo(Math.PI / 2);
+  });
+
+  it('refuses a stretch folded back on itself (a ring seen edge-on)', () => {
+    const xs = [0, 100, 0];
+    const ys = [0, 1, 2];
+    const r = pathRuns(xs, ys, [true, true, true], 3)[0];
+    expect(glyphsAlong(xs, ys, r, 100, [30, 30, 30, 30], false, [])).toBeNull();
+  });
+
+  it('keeps a place on the path as a parameter, and finds a new one nearest the centre', () => {
+    const xs = [0, 250, 500, 750, 1000];
+    const ys = [300, 300, 300, 300, 300];
+    const ok = [true, true, true, true, true];
+    const runs = pathRuns(xs, ys, ok, 5);
+    const u = bestPlace(xs, ys, runs, 100, 500, 300, [0, 0, 1000, 600]);
+    expect(u).toBeCloseTo(2, 1);
+    expect(runLength(runs[0], runParam(runs[0], 333))).toBeCloseTo(333);
+    // a hidden stretch splits the runs; a parameter off the run is not on it
+    const split = pathRuns(xs, ys, [true, true, false, true, true], 5);
+    expect(split.length).toBe(2);
+    expect(Number.isNaN(runLength(split[0], 3.5))).toBe(true);
+    // the centre must be inside the given box
+    expect(Number.isNaN(bestPlace(xs, ys, runs, 100, 500, 300, [2000, 0, 3000, 600]))).toBe(true);
   });
 });

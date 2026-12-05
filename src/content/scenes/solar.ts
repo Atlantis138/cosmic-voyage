@@ -1,5 +1,6 @@
 // 第一章 太阳系：从地球到奥尔特云，太阳引力所及的范围。
 // text 只讲天文事实；画面的图例写在 legend；more 讲科学上是怎么知道的。
+import { STRUCT_NAMES } from '../strings/zh/neighbourhood';
 import type { Scene } from './types';
 
 export const SOLAR_SCENES: Scene[] = [
@@ -62,6 +63,7 @@ export const SOLAR_SCENES: Scene[] = [
     chapter: 'solar',
     title: '日球层：太阳风的边界',
     illus: true,
+    labels: [STRUCT_NAMES.helio, STRUCT_NAMES.shock],
     text: '太阳不停吹出带电粒子组成的太阳风。约 90 天文单位处，太阳风被星际气体顶得骤然减速（终端激波）；约 120 天文单位处，两者相持，这就是日球层顶，太阳风所及的边界。迎着星际风的一侧被压扁，背风一侧拖着长尾。',
     legend: '两层壳是终端激波与日球层顶的示意形状。',
     more: '旅行者 1 号和 2 号分别在 2012 年和 2018 年穿过日球层顶，测到粒子与磁场的突变，这是对它位置最直接的测量。尾部有多长、是什么形状，至今还有争论。',
@@ -71,6 +73,7 @@ export const SOLAR_SCENES: Scene[] = [
     chapter: 'solar',
     title: '内奥尔特云',
     illus: true,
+    labels: [STRUCT_NAMES.hills],
     text: '到了这里，行星轨道都缩成了中心的一点。几千到两万天文单位之间，可能有一个偏扁的“内奥尔特云”。近日点 76 天文单位、远日点近千天文单位的塞德娜，和其他几颗轨道极长的天体，被认为来自这里。',
     legend: '内奥尔特云的形状是示意。',
     more: '内奥尔特云还没有被直接看到，只能从少数几颗轨道极端的天体反推。也有人用它们轨道的聚集推测更远处还有一颗未发现的行星。',
@@ -80,6 +83,7 @@ export const SOLAR_SCENES: Scene[] = [
     chapter: 'solar',
     title: '奥尔特云：太阳系的边疆',
     illus: true,
+    labels: [STRUCT_NAMES.oort],
     text: '太阳系最外层包着一个球状的“奥尔特云”：上万亿颗冰质彗核，一直延伸到约 10 万天文单位（1.5 光年）。在那里，太阳的引力已经和近邻恒星、银河潮汐差不多强。这是太阳引力范围的尽头，再往外就是星际空间。',
     legend: '奥尔特云的形状是示意。',
     more: '没有人直接看到过奥尔特云。1950 年奥尔特从长周期彗星的轨道推断出它：这些彗星从四面八方、从极远的地方落向太阳。旅行者 1 号要再飞约 300 年才到它的内缘。',

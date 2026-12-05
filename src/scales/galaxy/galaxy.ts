@@ -521,16 +521,19 @@ export class GalaxyModule implements SceneModule {
       sp.scale.setScalar(n[4] * 1.6);
       this.nebGroup.add(sp);
       this.nebs.push({ s: sp, r: n[4] / 2, o: this.engine.hdr ? 0.22 : 0.3, p });
-      const obj = Math.max(150, n[4] * 8);
+      // named while its glow is seen: a note while small on screen, an inscription across it when large; out once
+      // it shrinks to a few pixels, or the camera is inside it (its sprite fades there)
+      const r = n[4] / 2;
       this.engine.labels.add({
         text: n[0],
         kind: 'neb',
-        shape: 'area',
-        radius: n[4] / 2,
+        shape: 'auto',
+        radius: r,
+        minPx: 1.5,
         tier: 3,
         pr: 5.5,
         pos: absPos(this.engine, p),
-        rule: (_ctx, d) => this.nebOn() && (this.dSun() < 600 || d < obj),
+        rule: (_ctx, d) => this.nebOn() && d > 1.6 * r,
         go: () => goTo(this.engine, () => this.engine.toLocal(p), Math.max(30, n[4] * 2.5)),
       });
     });
@@ -577,16 +580,15 @@ export class GalaxyModule implements SceneModule {
       });
     };
     add(PLACE_NAMES.gc, [0, 0, 0], 'big', 2000, 4e5, 6000, 9, { tier: 2 });
-    // the Magellanic Clouds and the stream are extended: named across them, as a point once small on screen
-    add(PLACE_NAMES.lmc, E.places.lmc, 'big', 8000, 1e6, 22000, 9, { shape: 'area', tier: 2, radius: 4500 });
-    add(PLACE_NAMES.smc, E.places.smc, 'big', 8000, 1e6, 14000, 9, { shape: 'area', tier: 2, radius: 2500 });
-    add(PLACE_NAMES.sgrStream, [36000, 38000, 6000], 'place', 40000, 1e6, 0, 4, { shape: 'area', radius: 15000 });
+    // the Magellanic Clouds: notes while small on screen, inscribed across them when large; the stream only inscribed
+    add(PLACE_NAMES.lmc, E.places.lmc, 'big', 8000, 1e6, 22000, 9, { shape: 'auto', tier: 2, radius: 4500 });
+    add(PLACE_NAMES.smc, E.places.smc, 'big', 8000, 1e6, 14000, 9, { shape: 'auto', tier: 2, radius: 2500 });
+    add(PLACE_NAMES.sgrStream, [36000, 38000, 6000], 'place', 40000, 1e6, 0, 4, { shape: 'area', tier: 2, radius: 15000 });
     for (const d of E.dwarfs)
       if (DWARF_NAMES[d[0]] && d[4] >= 50) add(DWARF_NAMES[d[0]], [d[1], d[2], d[3]], 'gal', 30000, 1e6, 6000);
-    // OB associations and star-forming complexes, a few hundred light years across
-    const assoc = { shape: 'area', tier: 3, radius: 100 } as const;
-    add(PLACE_NAMES.orion, E.places.orion, 'place', 0, 9000, 600, undefined, assoc);
-    add(PLACE_NAMES.carina, E.places.carina, 'place', 0, 14000, 800, undefined, assoc);
+    // OB associations, a few hundred light years across (Orion and Carina are named by their nebulae and, near the
+    // Sun, the Orion molecular cloud: one name each)
+    const assoc = { shape: 'auto', tier: 3, radius: 100 } as const;
     add(PLACE_NAMES.cygnus, E.places.cygnus, 'place', 0, 14000, 800, undefined, { ...assoc, radius: 150 });
     add(PLACE_NAMES.scocen, E.places.scocen, 'place', 0, 4000, 300, undefined, assoc);
     for (const g of E.gc_catalogue)

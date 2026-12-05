@@ -34,6 +34,8 @@ export interface Scene {
   illus?: boolean;
   /** 由数据推算的结构（本地泡泡壁、拉德克利夫波）是这一场景的主题：强制显示 */
   derived?: boolean;
+  /** 这一场景讲的是谁：这些名字的标签优先显示，铭文也写得醒目些 */
+  labels?: string[];
   /** 说明卡片里的按钮：fog = 收回/放开上帝之指 */
   fig?: 'fog';
 }
