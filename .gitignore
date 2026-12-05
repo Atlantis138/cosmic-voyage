@@ -12,4 +12,5 @@ __pycache__/
 
 # stray screenshots and scratch files at the root
 /*.png
+shots/
 /*.jpg

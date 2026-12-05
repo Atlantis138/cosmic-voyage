@@ -94,8 +94,8 @@ const LAYERS: GLayer[] = [
   { id: 'ocy', size: 8, maxPx: 7, minPx: 3, full: true, tracer: 0.6, emph: 0.004, off: true },
   { id: 'oco', size: 8, maxPx: 6, minPx: 2.5, full: true, tracer: 0.6, emph: 0.004, off: true },
   // dead stars: pulsars (pulsars dataset) and the dormant black holes of Gaia DR4 (black-holes dataset)
-  { id: 'psr', size: 30, maxPx: 3.6, minPx: 2.4, full: true, marker: true, emph: 0.5 },
-  { id: 'bh', size: 60, maxPx: 6, minPx: 4.4, full: true, marker: true, soft: true, emph: 4 },
+  { id: 'psr', size: 30, maxPx: 3.6, minPx: 2.4, full: true, marker: true, emph: 0.5, off: true },
+  { id: 'bh', size: 60, maxPx: 6, minPx: 4.4, full: true, marker: true, soft: true, emph: 4, off: true },
 ];
 const OC = ['ocy', 'oco'];
 /** layers switched together in the panel (one row each) */
@@ -224,7 +224,7 @@ export class GalaxyModule implements SceneModule {
       rings: true,
       model: false,
       neb: true,
-      layers: Object.fromEntries(LAYERS.map((l) => [l.id, true])),
+      layers: Object.fromEntries(LAYERS.map((l) => [l.id, !l.off])),
       focus: [],
       budget: mobile ? 800_000 : 1_600_000,
       near: false,
