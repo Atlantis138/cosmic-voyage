@@ -20,10 +20,10 @@
 
 1. 在开发分支上改（AI 会话会告诉你分支名），不直接改 `main`。
 2. 提交前本地通过三项检查：`pnpm check`（类型与格式）、`pnpm test`（单元测试）、`pnpm build`（构建）；涉及画面的改动再跑 `pnpm e2e`，并把固定视角截图发给负责人（截图不提交进仓库）。部署时也会跑这些检查和端到端测试，任何一步失败都不会发布。
-3. 检查通过后由开发会话**主动合并**到 `main`，不必等负责人提醒（负责人明确说先别合并、或涉及尚未确认的产品取舍时除外）。推送到 `main` 会自动触发 GitHub Actions 的 Deploy 工作流（检查 → 测试 → 构建 → 加上 `data` 分支的数据 → 发布到 GitHub Pages），几分钟后生效：<https://atlantis138.github.io/cosmic-voyage/>。
-4. 在仓库的 Actions 页面确认 Deploy 是绿色的。红色时站点保持上一个版本，不会坏掉；点进去看是哪一步失败。
+3. 检查通过后由开发会话**主动合并**到 `main`，不必等负责人提醒（负责人明确说先别合并、或涉及尚未确认的产品取舍时除外）。推送到 `main` 会自动触发 GitHub Actions 的 Deploy 工作流（检查 → 测试 → 构建 → 加上 `data` 分支的数据 → 发布到 GitHub Pages，并上传到 VPS 拉取的发布 `site-latest`）。几分钟后生效：<https://atlantis381.top/cosmic-voyage/>（VPS，主）和 <https://atlantis138.github.io/cosmic-voyage/>（GitHub Pages，备用）。VPS 每 2 分钟检查一次新版本，比 Pages 晚一两分钟。
+4. 在仓库的 Actions 页面确认 Deploy 是绿色的（`build`、`deploy`、`vps` 三个任务）。红色时站点保持上一个版本，不会坏掉；点进去看是哪一步失败。AI 会话可以用 `vps 'systemctl status cosmic-voyage-update'` 确认 VPS 已切到新版本。
 
-**回滚**：发现新版本有问题，在 `main` 上对那次合并做 `git revert` 再推送，就会重新部署回旧的样子。不要用强制推送改写 `main` 的历史。
+**回滚**：发现新版本有问题，在 `main` 上对那次合并做 `git revert` 再推送，就会重新部署回旧的样子（两处都会）。不要用强制推送改写 `main` 的历史。
 
 **拉取请求**：开 PR 时 CI 工作流会跑同样的检查（不部署）。一个人维护时直接在开发分支合并也可以。
 
@@ -53,6 +53,7 @@
 不需要经常做。建议每季度一次，大约半小时：
 
 - [ ] 打开站点，走一遍主导览（地球 → 宇宙微波背景），在手机上也试一下。
+- [ ] VPS：`vps 'systemctl list-timers cosmic-voyage-update; journalctl -u cosmic-voyage-update -n 20'` 能看到定时器在运行、最近一次没有报错；`df -h /` 剩余空间充足（每个版本约 120 MB，保留 3 个）。
 - [ ] Actions 页面最近的 Deploy 是绿色；有没有 GitHub 关于 Actions 版本过期的警告（例如 `actions/checkout@v4`、`upload-pages-artifact@v3` 将来会被要求升级）。
 - [ ] 依赖升级（见第 6 节）：没有安全提示时可以半年做一次。
 - [ ] 数据集页面里的外部链接（数据来源）还能打开。
@@ -91,4 +92,5 @@
 
 - **画面某处不对**：先记下复现步骤（从哪个场景开始、做了什么操作），截图里带上右下角的距离信息，再交给 AI 会话。过去的疑难问题（亮度突变、放大后画面消失或陷进空处、标签挡手势等）的原因和修法都在决策记录里（D34–D40 在 archive/，之后的在 ARCHITECTURE 第 10 节），可以先搜一下。
 - **部署失败**：Actions 页面里失败的那一步会给出错误信息，整段复制给 AI 会话即可。
+- **Pages 是新版本、VPS 还是旧的**：多半是 VPS 拉取失败。让 AI 会话看 `journalctl -u cosmic-voyage-update`；步骤与手动操作见 [deploy/vps/README.md](../deploy/vps/README.md)。
 - **数据下载失败**（Gaia 档案库、JPL、VizieR）：这些服务偶尔排队或维护，过几天再试；已发布的数据不受影响。

@@ -1,0 +1,53 @@
+#!/bin/bash
+# Pull the latest built site from the rolling GitHub release `site-latest` and switch to it atomically.
+# Run by cosmic-voyage-update.timer every few minutes; does nothing when the live version is already current.
+# The release holds two assets written by .github/workflows/deploy.yml: site.tar.gz (the built site with its data)
+# and VERSION ("<commit sha> <sha256 of site.tar.gz>"), uploaded in that order.
+set -euo pipefail
+
+REPO=atlantis138/cosmic-voyage
+URL="https://github.com/$REPO/releases/download/site-latest"
+ROOT=/srv/cosmic-voyage
+KEEP=3 # releases kept on disk, the live one included
+
+cd "$ROOT"
+mkdir -p releases www
+
+read -r sha sum < <(curl -fsSL --retry 2 --max-time 30 "$URL/VERSION")
+if ! [[ $sha =~ ^[0-9a-f]{40}$ && $sum =~ ^[0-9a-f]{64}$ ]]; then
+  echo "unexpected VERSION file" >&2
+  exit 1
+fi
+
+live=$(readlink www/cosmic-voyage || true)
+[[ $live == "../releases/$sha" ]] && exit 0
+
+tmp=$(mktemp -d "$ROOT/tmp.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+
+curl -fsSL --retry 2 --max-time 900 -o "$tmp/site.tar.gz" "$URL/site.tar.gz"
+if ! echo "$sum  $tmp/site.tar.gz" | sha256sum -c --quiet - >/dev/null 2>&1; then
+  # a deploy is uploading its assets right now; the next run picks it up
+  echo "checksum mismatch for $sha, will retry"
+  exit 0
+fi
+
+mkdir "$tmp/site"
+tar -xzf "$tmp/site.tar.gz" -C "$tmp/site" --no-same-owner --no-same-permissions
+if ! [[ -f $tmp/site/index.html && -d $tmp/site/data ]]; then
+  echo "archive for $sha has no index.html or data/" >&2
+  exit 1
+fi
+chmod -R u=rwX,go=rX "$tmp/site"
+
+rm -rf "releases/$sha"
+mv "$tmp/site" "releases/$sha"
+touch "releases/$sha"
+ln -sfn "../releases/$sha" www/cosmic-voyage.next
+mv -T www/cosmic-voyage.next www/cosmic-voyage
+echo "now serving $sha"
+
+# remove old releases, newest first kept
+ls -1t releases | { grep -v -x "$sha" || true; } | tail -n +"$KEEP" | while read -r old; do
+  rm -rf "releases/$old"
+done

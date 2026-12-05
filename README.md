@@ -2,7 +2,7 @@
 
 从行星到宇宙网的三维科普站点：在同一个画面里，从地球附近一路连续缩放到宇宙微波背景。每个尺度上的天体都来自真实的观测数据，并说明人类是怎么知道的。
 
-站点：<https://atlantis138.github.io/cosmic-voyage/>
+站点：<https://atlantis381.top/cosmic-voyage/>（备用：<https://atlantis138.github.io/cosmic-voyage/>）
 
 ## 现状
 

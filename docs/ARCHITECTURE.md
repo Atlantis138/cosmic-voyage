@@ -23,7 +23,7 @@
 | 包管理 | **pnpm** | |
 | 数据管线 | **Python 3.13 + uv**，astropy / numpy / pandas | 现有管线就是 Python，天文工具链完备。 |
 | 太阳系星历 | **astronomy-engine**（npm 依赖） | 旧项目已在用，但改为正式依赖，不再从 CDN 加载全局脚本。 |
-| 部署 | GitHub Actions → GitHub Pages | 见第 8 节。 |
+| 部署 | GitHub Actions 构建 → VPS（主，atlantis381.top）+ GitHub Pages（备用） | 见第 8 节。 |
 
 **不采用**：Next.js 等服务端渲染框架（三维部分完全在客户端运行，服务端渲染没有收益）；monorepo 多包结构（单人项目用一个包加目录边界即可，降低工具复杂度）。
 
@@ -234,19 +234,28 @@ layers:
 
 ## 8. 部署
 
-### 8.1 近期：GitHub Pages
+同一份构建产物（站点 + `data` 分支的数据）发布到两处。规范网址（`astro.config.mjs` 的 `site`，用于 canonical、分享卡片、站点地图）指向 VPS（D63）。
 
-- **站点**：`cosmic-voyage` 仓库，由 GitHub Actions 构建后部署到 `atlantis138.github.io/cosmic-voyage/`。
-- **数据**：放在本仓库的孤立分支 `data` 上（与 `main` 没有共同历史，克隆 `main` 时不会下载）。部署工作流先构建站点，再把 `data` 分支检出到产物的 `data/` 目录，一起发布到 `atlantis138.github.io/cosmic-voyage/data/`。站点与数据同源，没有跨域问题。
-- 站点从登记文件读取每个数据集的版本号，数据地址为 `<BASE_URL>data/<id>/<版本>/`。迁到 VPS 或对象存储时只改这一处拼接。
+- **数据**：放在本仓库的孤立分支 `data` 上（与 `main` 没有共同历史，克隆 `main` 时不会下载）。部署工作流先构建站点，再把 `data` 分支检出到产物的 `data/` 目录，一起发布。站点与数据同源，没有跨域问题。
+- 站点从登记文件读取每个数据集的版本号，数据地址为 `<BASE_URL>data/<id>/<版本>/`。换托管位置时只改这一处拼接。
 - `data` 分支只追加新版本目录、删除不再使用的旧版本；需要时可以用一次新的孤立提交整体替换，避免历史无限膨胀。原始下载与中间文件不进任何分支。
-- 限制：GitHub Pages 单站不超过 1 GB，单文件不超过 100 MB，每月软流量上限 100 GB；免费账户的 Pages 要求仓库公开。数据接近 1 GB 时启动迁移（见 8.2）。
 
-### 8.2 以后：VPS
+### 8.1 VPS（主）：<https://atlantis381.top/cosmic-voyage/>
 
-- Docker Compose：Caddy（HTTPS、静态文件、Brotli 压缩、按字节范围读取、长期缓存）。站点产物与数据目录原样放上去即可。
-- 前面加一层 CDN（如 Cloudflare）缓存数据块，控制 VPS 流量。
-- 需要后端时（大规模搜索、AI 问答代理、用户收藏）再加 FastAPI；只读查询优先用 DuckDB 直接查 Parquet，需要用户数据时再上 PostgreSQL。点数据始终走静态文件，不经过 API。
+- **对外**：VPS 没有公网 Web 端口，经 Cloudflare 隧道接到本机 nginx（`127.0.0.1:8080`）。本站是 atlantis381.top 下的一个路径，nginx 片段 `deploy/vps/cosmic-voyage.nginx.conf` 插在该域名 `location /`（需要登录）之前，所以本站公开访问、不经登录。路径与 GitHub Pages 相同（`/cosmic-voyage/`），两处共用一份构建。
+- **自动部署（拉取式）**：部署工作流的 `vps` 任务把产物打包成 `site.tar.gz`，连同 `VERSION`（提交号 + 校验和）上传到滚动发布 `site-latest`。VPS 上的 systemd 定时器每 2 分钟运行 `cosmic-voyage-update`：版本没变就退出；变了就下载、校验、解压到 `/srv/cosmic-voyage/releases/<提交号>/`，再原子地切换符号链接 `www/cosmic-voyage`，保留最近 3 个版本。GitHub 不需要 VPS 的任何密钥，VPS 也不需要 GitHub 令牌（公开仓库的发布附件可以匿名下载）。
+- **缓存**：`_astro/`（文件名带哈希）与 `data/<id>/<版本>/`（发布后不改）一年不变；页面等其余文件每次用 ETag 重新验证。Cloudflare 会把 js、css、图片类文件的浏览器缓存至少拉到 4 小时（区域默认设置），影响的只有 `sw.js` 与贴图，可以接受。
+- **流量**：Cloudflare 默认不缓存 `.bin` 数据，首次访问的约 13 MB 都从 VPS 出；回访由 Service Worker 读本机。流量成为问题时，在 Cloudflare 面板给 `/cosmic-voyage/data/` 加一条缓存规则即可。
+- 安装与运维步骤见 `deploy/vps/README.md`。
+
+### 8.2 GitHub Pages（备用）：<https://atlantis138.github.io/cosmic-voyage/>
+
+- 同一工作流的 `deploy` 任务发布。页面里的 canonical 指向 VPS，搜索引擎会把 VPS 当正式网址。
+- 限制：GitHub Pages 单站不超过 1 GB，单文件不超过 100 MB，每月软流量上限 100 GB；免费账户的 Pages 要求仓库公开。数据接近 1 GB 时停用 Pages，只留 VPS。
+
+### 8.3 以后
+
+- 需要后端时（大规模搜索、AI 问答代理、用户收藏）再在 VPS 上加 FastAPI；只读查询优先用 DuckDB 直接查 Parquet，需要用户数据时再上 PostgreSQL。点数据始终走静态文件，不经过 API。
 
 ## 9. 质量保障
 
@@ -282,3 +291,4 @@ layers:
 | D60 | 2026-12-05 | 暗物质晕（`scales/galaxy/darkHalo.ts`，登记 `dark-halo`，`derived`，默认关闭）：McMillan（2017）质量模型的球对称 NFW 晕（rs = 19.6 kpc），在 0.55–1 倍 230 kpc 之间柔和截止，中心 1.5 kpc 抹平。画法是负责人要求的“很淡的朦胧结构”：一个包住晕的球（只画背面，内外都看得到），片元着色器沿视线对密度积分（围绕最近点按平方加密取样，每侧 28 点），亮度与柱密度成正比，加性混合；视野 4–25 kpc 之间淡入，随银河整体在星系际尺度淡出。不加任何团块或纹理（模型里没有）。形状取球形：三轴、倾斜的结果各家不一致（见 `docs/research/`）。面板开关仍标“推算” |
 | D61 | 2026-12-05 | 标签系统重做（第 4.8 节，取代 D57 的调度）：分注记与铭文两个平面。注记可点击、温和避让（出现时选边后不换边，已显示的容许小重叠、被盖 0.4 s 才让位、让位后 1.2 s 不回来，新出现的要留空隙），不强求完整显示在屏幕内；铭文与结构同色、无描边、不可点击、不避让注记，区域铭文随结构缩放并在过小过大时淡出，线铭文逐字沿曲线排并记住位置；`auto` 形态按屏幕上大小在注记与铭文间切换（40/60 px 迟滞）。所有显示变化用 JS 淡入淡出并在淡变时请求重画。权重 = 优先级 + 知名度 × 2（知名度表由维护者定）+ 场景主角 + 已显示加成，不做层级压制，同名只显示一个。名字去掉“示意”“推测”；删去重复的名字（恒星摇篮里的北美洲星云、银河尺度的猎户座星协与船底座 OB 星协）；星云名字改为跟随光斑可见与否（原来离太阳 600 pc 外就消失）。拉德克利夫波改为虚线（`Line2` 抗锯齿宽线，虚线长度固定在空间里，缩放时不爬动），修正 D56。理由：负责人反馈原调度每帧重排导致抽搐、争位、强行挤进屏幕、所有名字都浮在画面上喧宾夺主；要求调度安静但内容不减、移动中也出标签、区域与线结构的名字融入画面、知名地标权重更高、波是模型应画虚线而旋臂已是朦胧结构不用虚线、不加字体、铭文不可点击且不滥用 |
 | D62 | 2026-12-05 | 脉冲星与黑洞两个图层改为默认关闭（`off`），在所有尺度和场景里都只由读者在面板里打开；银河模块初始的图层开关也按 `off` 设定。截图不再提交进仓库，删除 `shots/` 并加入 `.gitignore`。理由：负责人要求 |
+| D63 | 2026-12-05 | 站点迁到 VPS 为主、GitHub Pages 保留为备用（负责人决定），网址 `atlantis381.top/cosmic-voyage/`，`site` 改为 `https://atlantis381.top`。VPS 已有 Cloudflare 隧道 + nginx + Authelia，443 被代理服务占用、内存 1 GB，所以不按 8.2 旧设想上 Docker + Caddy，而是在现有 nginx 里加一个公开路径。自动部署用**拉取式**：工作流把产物上传到滚动发布 `site-latest`，VPS 定时器下载校验后原子切换。理由：SSH 只能经 Cloudflare Access 进入，推送式部署要把 Access 服务令牌和 SSH 私钥都存进 GitHub，泄露面大；拉取式双方都不需要密钥，失败时站点保持旧版本。路径与 Pages 相同，两处共用一份构建。 |

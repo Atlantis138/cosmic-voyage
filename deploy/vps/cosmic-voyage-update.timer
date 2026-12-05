@@ -1,0 +1,10 @@
+[Unit]
+Description=Cosmic Voyage: check for a new site build every 2 minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+RandomizedDelaySec=15s
+
+[Install]
+WantedBy=timers.target

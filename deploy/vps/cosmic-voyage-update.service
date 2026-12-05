@@ -1,0 +1,15 @@
+[Unit]
+Description=Cosmic Voyage: deploy the latest site build
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=cosmic-voyage
+Group=cosmic-voyage
+ExecStart=/usr/local/bin/cosmic-voyage-update
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/cosmic-voyage

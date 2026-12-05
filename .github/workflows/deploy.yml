@@ -1,5 +1,6 @@
-# Build the site, add the data files from the `data` branch, and publish both to GitHub Pages.
+# Build the site, add the data files from the `data` branch, and publish both to GitHub Pages and to the VPS.
 # One-time setup in the repository settings: Pages → Source → "GitHub Actions".
+# The VPS is not reached from here: it polls the rolling release `site-latest` and switches to it (deploy/vps/README.md).
 name: Deploy
 
 on:
@@ -52,3 +53,28 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  vps:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: github-pages
+      - name: Publish the build to the release the VPS polls
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir site
+          tar -xf artifact.tar -C site
+          tar -czf site.tar.gz -C site .
+          echo "$GITHUB_SHA $(sha256sum site.tar.gz | cut -d' ' -f1)" > VERSION
+          gh release view site-latest > /dev/null 2>&1 || gh release create site-latest --prerelease --target "$GITHUB_SHA" \
+            --title "站点构建（VPS 自动拉取）" \
+            --notes "部署工作流每次发布都会替换这里的 site.tar.gz 与 VERSION，VPS 定时拉取。标签本身不随之移动，当前版本以 VERSION 里的提交号为准。"
+          # the archive first, VERSION last: the VPS checks the archive against the checksum in VERSION
+          gh release upload site-latest site.tar.gz --clobber
+          gh release upload site-latest VERSION --clobber
