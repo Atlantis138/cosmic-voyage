@@ -51,8 +51,6 @@ export const LAYER_TEXT: Record<string, { name: string; desc: string }> = {
   },
 };
 
-export const MASER_LAYER = 'VLBI 脉泽测距点';
-
 export const ARM_NAMES = ['矩尺–外臂', '外臂', '盾牌–半人马臂', '人马–船底臂', '本地臂（猎户臂）', '英仙臂'];
 
 export const GC_NAMES: Record<string, string> = {

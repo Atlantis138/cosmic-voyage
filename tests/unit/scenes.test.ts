@@ -41,7 +41,6 @@ describe('scenes', () => {
     [/球状星团/, (sc) => shown(sc).includes('gc') || !GV[sc.view ?? sc.id], 'gc'],
     [/年轻疏散星团|年轻星团/, (sc) => shown(sc).includes('ocy'), 'ocy'],
     [/旋臂模型|旋臂拟合/, (sc) => !!sc.galaxy?.model, 'model'],
-    [/射电测距点/, (sc) => !!sc.galaxy?.masers, 'masers'],
     [/示意/, (sc) => !!sc.illus || !!sc.galaxy?.model || COSMIC_IDS.has(sc.view ?? sc.id), 'illus'],
   ];
   it('say in the legend what is only illustrated', () => {

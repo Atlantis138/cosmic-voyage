@@ -85,7 +85,6 @@ export class App {
         galaxy: url('gaia-dr4-galaxy'),
         neighbourhood: url('solar-neighbourhood') || undefined,
         clusters: url('open-clusters') || undefined,
-        masers: url('vlbi-masers') || undefined,
       },
       this.bright,
     );
@@ -267,7 +266,6 @@ export class App {
       this.galaxy.store.set({
         focus: sc.focus ?? [],
         model: false,
-        masers: false,
         neb: true,
         near: sc.near ?? this.settings.get().near,
         ...g,
@@ -338,7 +336,6 @@ export class App {
       layers: this.galaxyLayers(),
       focus: [],
       model: false,
-      masers: false,
       sig: 0,
       lumEx: 0,
       near: this.settings.get().near,

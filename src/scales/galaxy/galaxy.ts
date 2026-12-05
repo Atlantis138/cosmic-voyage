@@ -29,7 +29,6 @@ import { rampTexture, rawColor } from '../../engine/render/ramps';
 import { SkyCache } from '../../engine/render/skyCache';
 import { type BrightnessState, eyeWeight, glowBoost, limitingMag } from '../brightness';
 import { absPos, goTo, type NamedView, sph } from '../common';
-import { loadMasers } from './masers';
 
 export interface GalaxyState {
   /** significance 0..1: tracers boosted 1000^sig, ordinary stars dimmed */
@@ -42,7 +41,6 @@ export interface GalaxyState {
   sys: boolean;
   rings: boolean;
   model: boolean;
-  masers: boolean;
   neb: boolean;
   layers: Record<string, boolean>;
   /** layers a scene is about: the other visible layers are dimmed to FOCUS_DIM (empty: none dimmed) */
@@ -168,8 +166,6 @@ export class GalaxyModule implements SceneModule {
   extras!: GalaxyExtras;
   private ringGroup = new Group();
   private modelGroup: Group | null = null;
-  private maserOverlay?: Awaited<ReturnType<typeof loadMasers>>;
-  private masersLoading = false;
   private nebGroup = new Group();
   private nebs: { s: Sprite; r: number; o: number; p: Vector3 }[] = [];
   private lref = 1;
@@ -181,7 +177,7 @@ export class GalaxyModule implements SceneModule {
 
   constructor(
     readonly engine: Engine,
-    readonly urls: { galaxy: string; neighbourhood?: string; clusters?: string; masers?: string },
+    urls: { galaxy: string; neighbourhood?: string; clusters?: string },
     readonly bright: Store<BrightnessState>,
   ) {
     const mobile = engine.isMobile;
@@ -194,7 +190,6 @@ export class GalaxyModule implements SceneModule {
       sys: true,
       rings: true,
       model: false,
-      masers: false,
       neb: true,
       layers: Object.fromEntries(LAYERS.map((l) => [l.id, true])),
       focus: [],
@@ -291,20 +286,6 @@ export class GalaxyModule implements SceneModule {
     this.ringGroup.visible = st.rings;
     if (st.model && !this.modelGroup) this.makeModel();
     if (this.modelGroup) this.modelGroup.visible = st.model;
-    if (st.masers && this.urls.masers && !this.maserOverlay && !this.masersLoading) {
-      this.masersLoading = true;
-      loadMasers(this.urls.masers)
-        .then((overlay) => {
-          this.maserOverlay = overlay;
-          overlay.group.visible = false;
-          this.root.add(overlay.group);
-          this.engine.dirty();
-        })
-        .catch((error) => console.error('masers', error))
-        .finally(() => {
-          this.masersLoading = false;
-        });
-    }
     this.liveKey = '';
   }
 
@@ -764,14 +745,6 @@ export class GalaxyModule implements SceneModule {
       ((this.modelGroup.children[0] as Mesh).material as MeshBasicMaterial).opacity =
         (this.engine.hdr ? 0.32 : 0.6) * fade * smoothstep(800, 4000, s);
     }
-    if (this.maserOverlay) {
-      const { group, dots, lines } = this.maserOverlay;
-      const opacity = fade * smoothstep(100, 500, s) * (1 - smoothstep(35_000, 90_000, s));
-      group.visible = st.masers && opacity > 0.01;
-      dots.uniforms.size.value = 6 * this.engine.dpr;
-      dots.uniforms.opacity.value = opacity;
-      lines.opacity = 0.27 * opacity;
-    }
     this.nebGroup.visible = this.nebOn();
     if (this.nebGroup.visible) {
       const cam = this.engine.camera.position;
@@ -884,10 +857,9 @@ export class GalaxyModule implements SceneModule {
     const e = this.engine;
     const parts = this.datasets.flatMap((d) => d.parts);
     const saved = parts.map((P) => P.mat.uniforms.uMinPx.value as number);
-    const keep = [this.ringGroup.visible, this.nebGroup.visible, !!this.modelGroup?.visible, !!this.maserOverlay?.group.visible];
+    const keep = [this.ringGroup.visible, this.nebGroup.visible, !!this.modelGroup?.visible];
     this.ringGroup.visible = this.nebGroup.visible = false;
     if (this.modelGroup) this.modelGroup.visible = false;
-    if (this.maserOverlay) this.maserOverlay.group.visible = false;
     for (const P of parts) {
       P.group.visible = true;
       P.mat.uniforms.uLive.value = 0;
@@ -908,7 +880,6 @@ export class GalaxyModule implements SceneModule {
     this.ringGroup.visible = keep[0];
     this.nebGroup.visible = keep[1];
     if (this.modelGroup) this.modelGroup.visible = keep[2];
-    if (this.maserOverlay) this.maserOverlay.group.visible = keep[3];
     this.skyOn = false;
   }
 
