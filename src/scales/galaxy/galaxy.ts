@@ -371,17 +371,14 @@ export class GalaxyModule implements SceneModule {
         h.beginPath();
         let p = Q(armXZ(a, b0));
         h.moveTo(p[0], p[1]);
-        for (let b = b0 + 1; b < b1; b += 1) {
+        for (let b = b0 + 1; b <= b1; b += 1) {
           p = Q(armXZ(a, b));
           h.lineTo(p[0], p[1]);
         }
-        p = Q(armXZ(a, b1));
-        h.lineTo(p[0], p[1]);
       };
       for (const seg of [
-        [lo, a.b0, 0.28],
-        [a.b0, a.b1, 1],
-        [a.b1, hi, 0.28],
+        [lo, hi, 0.55],
+        [a.b0, a.b1, 0.45],
       ]) {
         for (let pass = 0; pass < 4; pass++) {
           h.lineWidth = Math.max(0.35, a.w) * km * (1 + pass * 1.1);

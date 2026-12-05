@@ -40,13 +40,13 @@ describe('scenes', () => {
     [/RR 天琴/, (sc) => shown(sc).includes('rr'), 'rr'],
     [/球状星团/, (sc) => shown(sc).includes('gc') || !GV[sc.view ?? sc.id], 'gc'],
     [/年轻疏散星团|年轻星团/, (sc) => shown(sc).includes('ocy'), 'ocy'],
-    [/旋臂模型|旋臂拟合/, (sc) => !!sc.galaxy?.model, 'model'],
+    [/旋臂模型|拟合的旋臂/, (sc) => !!sc.galaxy?.model, 'model'],
     [/示意/, (sc) => !!sc.illus || !!sc.galaxy?.model || COSMIC_IDS.has(sc.view ?? sc.id), 'illus'],
   ];
   it('say in the legend what is only illustrated', () => {
     for (const sc of SCENES) {
       if (sc.illus) expect(sc.legend ?? '', `${sc.id} legend`).toMatch(/示意/);
-      if (sc.galaxy?.model) expect(sc.legend ?? '', `${sc.id} legend`).toMatch(/示意|旋臂拟合/);
+      if (sc.galaxy?.model) expect(sc.legend ?? '', `${sc.id} legend`).toMatch(/示意|拟合的旋臂/);
     }
   });
 
