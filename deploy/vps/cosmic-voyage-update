@@ -5,7 +5,7 @@
 # and VERSION ("<commit sha> <sha256 of site.tar.gz>"), uploaded in that order.
 set -euo pipefail
 
-REPO=atlantis138/cosmic-voyage
+REPO=Atlantis138/cosmic-voyage # case matters for release downloads
 URL="https://github.com/$REPO/releases/download/site-latest"
 ROOT=/srv/cosmic-voyage
 KEEP=3 # releases kept on disk, the live one included
