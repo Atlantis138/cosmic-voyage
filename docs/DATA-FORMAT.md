@@ -139,6 +139,7 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
 ## 附表
 
 - 太阳邻域的 `sky.json`：星座连线 `constellations[{id, name, lines: [[x1,y1,z1,x2,y2,z2], ...], label: [x,y,z]}]`（相对太阳，pc）与亮星 `stars[[name, x, y, z, mag], ...]`。
+- 黑洞数据集清单的 `extras.systems`：每个系统 `[Gaia 名, x, y, z, 距离 pc, 黑洞质量 M☉, 轨道周期 天]`（位置为统一坐标系，pc），目前前端不读。
 - 宇宙网数据集的等值面、纤维、空洞等附加几何体，文件名写在清单的 `extras` 中。
 
 ## 发布

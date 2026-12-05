@@ -85,6 +85,8 @@ export class App {
         galaxy: url('gaia-dr4-galaxy'),
         neighbourhood: url('solar-neighbourhood') || undefined,
         clusters: url('open-clusters') || undefined,
+        pulsars: url('pulsars') || undefined,
+        blackHoles: url('black-holes') || undefined,
       },
       this.bright,
     );

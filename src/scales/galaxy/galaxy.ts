@@ -30,6 +30,7 @@ import { rampTexture, rawColor } from '../../engine/render/ramps';
 import { SkyCache } from '../../engine/render/skyCache';
 import { type BrightnessState, eyeWeight, glowBoost, limitingMag } from '../brightness';
 import { absPos, goTo, type NamedView, sph } from '../common';
+import { DarkHalo } from './darkHalo';
 
 export interface GalaxyState {
   /** significance 0..1: tracers boosted 1000^sig, ordinary stars dimmed */
@@ -49,6 +50,8 @@ export interface GalaxyState {
   budget: number;
   /** 突出近邻恒星: faint stars near the camera lifted, the background dimmed (in the solar neighbourhood) */
   near: boolean;
+  /** the dark matter halo (derived, off by default) */
+  dm: boolean;
 }
 
 /** the light map eases in: about half inside the solar neighbourhood, full from a few kiloparsecs (seen from within
@@ -65,6 +68,13 @@ interface GLayer extends LayerSpec {
   emph?: number;
   /** off unless a scene or the user turns it on */
   off?: boolean;
+  /**
+   * a marker of objects that give (almost) no light of their own (pulsars, black holes): no naked-eye brightness, and
+   * on the map the fixed gain `emph`, whatever the significance setting
+   */
+  marker?: boolean;
+  /** drawn as a soft round dot whatever the sharpness setting (a few marked objects, to stand out from the stars) */
+  soft?: boolean;
 }
 
 // sizes: world size of a point (pc); share: budget share; tracer: exponent of the significance gain
@@ -83,8 +93,13 @@ const LAYERS: GLayer[] = [
   // star clusters (open-clusters dataset): one point per cluster, young and old
   { id: 'ocy', size: 8, maxPx: 7, minPx: 3, full: true, tracer: 0.6, emph: 0.004, off: true },
   { id: 'oco', size: 8, maxPx: 6, minPx: 2.5, full: true, tracer: 0.6, emph: 0.004, off: true },
+  // dead stars: pulsars (pulsars dataset) and the dormant black holes of Gaia DR4 (black-holes dataset)
+  { id: 'psr', size: 30, maxPx: 3.6, minPx: 2.4, full: true, marker: true, emph: 0.5 },
+  { id: 'bh', size: 60, maxPx: 6, minPx: 4.4, full: true, marker: true, soft: true, emph: 4 },
 ];
 const OC = ['ocy', 'oco'];
+/** layers switched together in the panel (one row each) */
+export const GALAXY_GROUPS: Record<string, string[]> = { cl: ['gc', 'ocy', 'oco'] };
 const BY_ID: Record<string, GLayer> = Object.fromEntries(LAYERS.map((l) => [l.id, l]));
 /** ordinary stars: replaced by the 100 pc census inside its sphere */
 const POPS = ['ob', 'ms', 'md', 'gi', 'wd'];
@@ -99,6 +114,20 @@ const SKY_R = 0.05;
 const SKY_EPS = 0.002;
 
 const bp = (v: number) => (v + 0.6) / 5.1;
+/** pulsars: millisecond pulsars (short periods, low codes) whiter, the slow ones teal */
+const PSR_RAMP = () =>
+  rampTexture([
+    [0, '#d8fbff'],
+    [0.35, '#9ff3f4'],
+    [0.6, '#52e3d6'],
+    [1, '#3fd2c4'],
+  ]);
+/** black holes: one violet (the code is the mass, not shown) */
+const BH_RAMP = () =>
+  rampTexture([
+    [0, '#c98cff'],
+    [1, '#c98cff'],
+  ]);
 const RAMP = () =>
   rampTexture([
     [0, '#8fb0ff'],
@@ -158,6 +187,9 @@ export class GalaxyModule implements SceneModule {
   readonly ds: PointDataset;
   readonly nb: PointDataset | null;
   readonly oc: PointDataset | null;
+  readonly psr: PointDataset | null;
+  readonly bh: PointDataset | null;
+  private halo: DarkHalo;
   ready = false;
   /** 0..1: how much of the Galaxy is drawn (fades out on intergalactic scales) */
   fade = 1;
@@ -178,7 +210,7 @@ export class GalaxyModule implements SceneModule {
 
   constructor(
     readonly engine: Engine,
-    urls: { galaxy: string; neighbourhood?: string; clusters?: string },
+    urls: { galaxy: string; neighbourhood?: string; clusters?: string; pulsars?: string; blackHoles?: string },
     readonly bright: Store<BrightnessState>,
   ) {
     const mobile = engine.isMobile;
@@ -196,6 +228,7 @@ export class GalaxyModule implements SceneModule {
       focus: [],
       budget: mobile ? 800_000 : 1_600_000,
       near: false,
+      dm: false,
     });
     const ramp = RAMP();
     const common = {
@@ -214,10 +247,11 @@ export class GalaxyModule implements SceneModule {
     });
     this.nb = urls.neighbourhood ? new PointDataset({ ...common, url: urls.neighbourhood, layers: [BY_ID.nb] }) : null;
     this.oc = urls.clusters ? new PointDataset({ ...common, url: urls.clusters, layers: OC.map((id) => BY_ID[id]) }) : null;
-    this.root.add(this.ds.root);
-    if (this.nb) this.root.add(this.nb.root);
-    if (this.oc) this.root.add(this.oc.root);
-    this.root.add(this.ringGroup, this.nebGroup);
+    this.psr = urls.pulsars ? new PointDataset({ ...common, ramp: PSR_RAMP(), url: urls.pulsars, layers: [BY_ID.psr] }) : null;
+    this.bh = urls.blackHoles ? new PointDataset({ ...common, ramp: BH_RAMP(), url: urls.blackHoles, layers: [BY_ID.bh] }) : null;
+    for (const d of this.datasets) this.root.add(d.root);
+    this.halo = new DarkHalo(engine);
+    this.root.add(this.ringGroup, this.nebGroup, this.halo.mesh);
     this.nebGroup.renderOrder = -1;
     engine.world.add(this.root);
     engine.scene.add(this.sky.mesh);
@@ -238,7 +272,7 @@ export class GalaxyModule implements SceneModule {
   }
 
   get datasets(): PointDataset[] {
-    return [this.ds, this.nb, this.oc].filter((d): d is PointDataset => !!d);
+    return [this.ds, this.nb, this.oc, this.psr, this.bh].filter((d): d is PointDataset => !!d);
   }
 
   async load() {
@@ -246,6 +280,8 @@ export class GalaxyModule implements SceneModule {
       this.ds.load(),
       this.nb?.load().catch((e) => console.error('neighbourhood', e)),
       this.oc?.load().catch((e) => console.error('clusters', e)),
+      this.psr?.load().catch((e) => console.error('pulsars', e)),
+      this.bh?.load().catch((e) => console.error('black-holes', e)),
     ]);
     this.extras = M.extras as unknown as GalaxyExtras;
     // reference luminosity: mean light per star of the ordinary-star layers, so both weightings start at a similar exposure
@@ -647,6 +683,7 @@ export class GalaxyModule implements SceneModule {
   }
 
   private sigGain(L: GLayer, eye: boolean): number {
+    if (L.marker) return eye ? 0 : L.emph || 1;
     const t = eye && this.autoMode ? 0 : this.store.get().sig;
     return (eye ? 1 : L.emph || 1) * (L.tracer ? 1000 ** (t * L.tracer) : 10 ** -t);
   }
@@ -679,13 +716,25 @@ export class GalaxyModule implements SceneModule {
         const fade = this.fade * P.layer.fade * (hdr ? 1 : 0.3) * dim;
         // records per drawn point (the budget may draw a subsample)
         const rpd = P.m.count / Math.max(1, P.drawn || P.m.count);
-        u.uK.value = dens
-          ? ex * Math.min(0.6, (L.tracer ? KD_TR : KD_ORD) * densK) * rpd * this.sigGain(L, false) * fade
-          : (ex * 2 ** st.lumEx * K0 * pp * this.sigGain(L, false) * fade * ln) / this.lref;
+        if (L.marker) {
+          // a marker reads the same at every view scale: its light is set so that a dot about one view distance s
+          // from the camera (where the view is centred) comes out at the brightness `emph`; nearer ones are brighter
+          // down to the shader's floor uS = s / 2, further ones fade as 1/d^2
+          // (lifted up to 4x within a few kiloparsecs, where they sit among the densest field of stars)
+          const px = (L.minPx || 1.35) * dpr;
+          const dd = ctx.s;
+          const lift = 1 + 3 * (1 - smoothstep(4000, 30000, ctx.s));
+          u.uK.value = dens
+            ? ex * (L.emph || 1) * fade
+            : (ex * (L.emph || 1) * lift * fade * px * px * dd * dd) / ((P.m.lmean || 1) * 100 * ctx.pxScale * ctx.pxScale);
+        } else
+          u.uK.value = dens
+            ? ex * Math.min(0.6, (L.tracer || L.marker ? KD_TR : KD_ORD) * densK) * rpd * this.sigGain(L, false) * fade
+            : (ex * 2 ** st.lumEx * K0 * pp * this.sigGain(L, false) * fade * ln) / this.lref;
         u.uDens.value = dens ? 1 : 0;
         u.uKe.value = KE * this.sigGain(L, true) * fade * (hdr ? 1 : 1.6);
         u.uWt.value = pp;
-        u.uSharp.value = st.sharp;
+        u.uSharp.value = L.soft ? 0 : st.sharp;
         u.uColMode.value = st.method ? 1 : 0;
         u.uPx.value = ctx.pxScale;
         u.uMinPx.value = (L.minPx || 1.35) * dpr;
@@ -734,7 +783,9 @@ export class GalaxyModule implements SceneModule {
     const w = eyeWeight(this.bright.get().mode, s);
     this.eyeW = w;
     const dk = this.bright.get().mode === 'dens' ? Math.round(Math.log2(s) * 4) : 0;
-    const key = `${changed}|${dk}|${Math.round(lumNear(s) * 40)}|${fade.toFixed(3)}|${this.engine.camera.fov.toFixed(1)}|${ctx.pxScale.toFixed(0)}|${this.ds.parts.map((P) => P.drawn).join()}|${this.nb?.parts.map((P) => P.drawn).join()}|${this.oc?.parts.map((P) => P.drawn).join()}`;
+    // markers are rescaled with the view scale (applyGains)
+    const mk = Math.round(Math.log2(s) * 8);
+    const key = `${changed}|${dk}|${mk}|${Math.round(lumNear(s) * 40)}|${fade.toFixed(3)}|${this.engine.camera.fov.toFixed(1)}|${ctx.pxScale.toFixed(0)}|${this.datasets.map((d) => d.parts.map((P) => P.drawn).join()).join('|')}`;
     if (key !== this.gainsKey) {
       this.gainsKey = key;
       this.applyGains(ctx);
@@ -778,6 +829,7 @@ export class GalaxyModule implements SceneModule {
       ((this.modelGroup.children[0] as Mesh).material as MeshBasicMaterial).opacity =
         (this.engine.hdr ? 0.32 : 0.6) * fade * smoothstep(800, 4000, s);
     }
+    this.halo.update(ctx, st.dm, fade);
     this.nebGroup.visible = this.nebOn();
     if (this.nebGroup.visible) {
       const cam = this.engine.camera.position;
@@ -890,8 +942,8 @@ export class GalaxyModule implements SceneModule {
     const e = this.engine;
     const parts = this.datasets.flatMap((d) => d.parts);
     const saved = parts.map((P) => P.mat.uniforms.uMinPx.value as number);
-    const keep = [this.ringGroup.visible, this.nebGroup.visible, !!this.modelGroup?.visible];
-    this.ringGroup.visible = this.nebGroup.visible = false;
+    const keep = [this.ringGroup.visible, this.nebGroup.visible, !!this.modelGroup?.visible, this.halo.mesh.visible];
+    this.ringGroup.visible = this.nebGroup.visible = this.halo.mesh.visible = false;
     if (this.modelGroup) this.modelGroup.visible = false;
     for (const P of parts) {
       P.group.visible = true;
@@ -913,6 +965,7 @@ export class GalaxyModule implements SceneModule {
     this.ringGroup.visible = keep[0];
     this.nebGroup.visible = keep[1];
     if (this.modelGroup) this.modelGroup.visible = keep[2];
+    this.halo.mesh.visible = keep[3];
     this.skyOn = false;
   }
 
@@ -965,5 +1018,7 @@ export class GalaxyModule implements SceneModule {
 }
 
 export const GALAXY_LAYER_IDS = LAYERS.map((l) => l.id);
+/** layers of objects that are not stars (pulsars, black holes): not counted among the stars */
+export const GALAXY_MARKERS = LAYERS.filter((l) => l.marker).map((l) => l.id);
 /** layers shown by default (the rest only when a scene or the user turns them on) */
 export const GALAXY_LAYERS_ON = LAYERS.filter((l) => !l.off).map((l) => l.id);
