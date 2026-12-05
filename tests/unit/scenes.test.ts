@@ -14,7 +14,7 @@ const COSMIC_ON = COSMIC_LAYERS.filter((l) => !l.hidden && !l.off).map((l) => l.
 const shown = (sc: Scene) =>
   sc.layers ?? [...(COSMIC_IDS.has(sc.view ?? sc.id) ? COSMIC_ON : GALAXY_LAYERS_ON), ...(sc.extra ?? [])];
 /** the text of a scene, without its "how we know" part (that one may mention anything) */
-const said = (sc: Scene) => `${sc.title} ${sc.text}`;
+const said = (sc: Scene) => `${sc.title} ${sc.text} ${sc.legend ?? ''}`;
 
 describe('scenes', () => {
   it('have unique ids and existing views', () => {
@@ -43,6 +43,15 @@ describe('scenes', () => {
     [/旋臂模型/, (sc) => !!sc.galaxy?.model, 'model'],
     [/示意/, (sc) => !!sc.illus || !!sc.galaxy?.model || COSMIC_IDS.has(sc.view ?? sc.id), 'illus'],
   ];
+  it('say in the legend what is only illustrated', () => {
+    for (const sc of SCENES) if (sc.illus || sc.galaxy?.model) expect(sc.legend ?? '', `${sc.id} legend`).toMatch(/示意/);
+  });
+
+  // the main text is about the universe; what the picture shows goes in the legend
+  it('keep the picture out of the main text', () => {
+    for (const sc of SCENES) expect(sc.text, sc.id).not.toMatch(/本站|画面|示意|图层|显示|抽样|按钮/);
+  });
+
   for (const sc of SCENES)
     it(`${sc.id}: the picture matches the text`, () => {
       for (const [re, ok, what] of RULES) if (re.test(said(sc))) expect(ok(sc), `${sc.id} mentions ${what}`).toBe(true);

@@ -3,9 +3,7 @@
 // stores.
 import { Vector3 } from 'three';
 import { CHAPTERS, SCENE_BY_ID, type Scene, TOURS, type TourId } from '../content/scenes';
-import { LAYER_TEXT as CLT } from '../content/strings/zh/cosmic';
-import { LAYER_TEXT as GLT } from '../content/strings/zh/galaxy';
-import { MODE_NAMES, SCALES, UI } from '../content/strings/zh/ui';
+import { SCALES } from '../content/strings/zh/ui';
 import { Store } from '../engine/core/store';
 import type { ViewSpec } from '../engine/nav/navigator';
 import { Engine, viewScale } from '../engine/render/engine';
@@ -288,18 +286,9 @@ export class App {
     this.galaxy.store.set({ near: on });
   }
 
-  /** one line on what the picture shows, from the scene's settings */
+  /** the scene's legend: what the colours and marks of the picture are */
   private hint(sc: Scene): string {
-    const name = (id: string) => GLT[id]?.name || CLT[id]?.name || id;
-    const out: string[] = [];
-    if (sc.layers) out.push(UI.hintOnly(sc.layers.map(name).join('、')));
-    if (sc.extra) out.push(UI.hintExtra(sc.extra.map(name).join('、')));
-    if (sc.focus) out.push(UI.hintFocus(sc.focus.map(name).join('、')));
-    if (sc.galaxy?.model) out.push(UI.hintModel);
-    if (sc.illus) out.push(UI.hintIllus);
-    if (sc.near) out.push(UI.hintNear);
-    if (sc.mode) out.push(UI.hintMode(MODE_NAMES[sc.mode]));
-    return out.join(' · ');
+    return sc.legend ?? '';
   }
 
   /**

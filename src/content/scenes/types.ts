@@ -1,5 +1,5 @@
 // 场景：导览的每一站与自由浏览的每个视角都是一个场景。场景写明画面里显示什么（图层、重点、亮度模式、叠加物），
-// 让画面与文字对得上；界面会按这些设置自动生成一行“画面说明”。
+// 让画面与文字对得上；画面里颜色、标记的含义写在 legend。
 import type { BrightMode } from '../../scales/brightness';
 
 export type ChapterId = 'solar' | 'local' | 'galaxy' | 'group' | 'web';
@@ -10,9 +10,11 @@ export interface Scene {
   /** 相机视角 id；不写则与场景 id 相同 */
   view?: string;
   title: string;
-  /** 这个尺度上有什么结构（主线） */
+  /** 这个尺度上有什么结构（主线）。只讲天文事实，不讲画面怎么画 */
   text: string;
-  /** 我们怎么知道：测量方法与历史（展开阅读） */
+  /** 图例：画面里的颜色、标记各是什么，哪些是示意（说明卡标题下的一小行） */
+  legend?: string;
+  /** 我们怎么知道：科学上的测量方法与历史（展开阅读） */
   more?: string;
   /** 只显示这些星表图层（银河或宇宙尺度的图层 id）；不写则显示默认图层 */
   layers?: string[];

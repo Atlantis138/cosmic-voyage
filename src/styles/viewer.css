@@ -1218,7 +1218,9 @@ details.fine > summary {
   .viewer *,
   .viewer *::before,
   .viewer *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: must override every component's own transition */
     transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: as above */
     animation-duration: 0.01ms !important;
   }
 }
