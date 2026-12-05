@@ -13,7 +13,7 @@ pip install -r pipeline/requirements.txt
 |---|---|---|
 | `small-bodies` 小行星与外海王星天体（JPL 小天体数据库） | `sh datasets/small-bodies/fetch.sh <工作目录>` | `python datasets/small-bodies/build.py <工作目录> <输出目录>` |
 | `open-clusters` 疏散星团（Hunt & Reffert 2023，VizieR） | `sh datasets/open-clusters/fetch.sh <hr23.tsv>` | `python datasets/open-clusters/build.py <hr23.tsv> <输出目录>` |
-| `solar-neighbourhood` 100 pc 内恒星（Gaia DR4） | `python datasets/solar-neighbourhood/tap.py datasets/solar-neighbourhood/query.sql <gaia100.csv>`（Gaia 档案库异步查询，可能排队） | `python datasets/solar-neighbourhood/build.py <gaia100.csv> <输出目录> [<hip.csv> <constellations.json> <real_stars.json>]`（可选文件用于星座连线与亮星名称，见脚本开头说明） |
+| `solar-neighbourhood` 100 pc 内恒星（Gaia DR4） | `python datasets/solar-neighbourhood/tap.py datasets/solar-neighbourhood/query.sql <gaia100.csv>`（按 source_id 分段请求 Gaia 档案库） | `python datasets/solar-neighbourhood/build.py <gaia100.csv> <输出目录> [<hip.csv> <constellations.json> <real_stars.json>]`（只更新恒星层时，加 `--sky <上一版的 sky.json>` 复用星座数据） |
 | `vlbi-masers` 恒星形成区射电视差（Reid et al. 2019，VizieR） | `sh datasets/vlbi-masers/fetch.sh <masers.tsv>` | `python datasets/vlbi-masers/build.py <masers.tsv> <输出目录>` |
 | `gaia-dr4-galaxy` 三维银河、`cosmic-web` 宇宙网 | 来自此前的两个页面，原始脚本已迁入 `datasets/gaia-dr4-galaxy/legacy/`、`datasets/cosmic-web/legacy/`（见各自的 README） | 先用旧脚本构建（或直接用 my-pages 里已发布的旧格式数据），再 `python convert_legacy.py <my-pages 检出目录> <输出目录>`：数据块原样复制，只重写清单 |
 

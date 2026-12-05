@@ -5,8 +5,8 @@ title: 太阳周围 100 秒差距内的恒星
 kind: measured
 scales: [neighbourhood]
 order: 2
-data: { version: 2026-12-04-33c62443 }
-summary: Gaia DR4 测得视差的 100 秒差距内恒星约 27 万颗（比 7 等暗），以及 88 个星座的三维连线。
+data: { version: 2026-12-05-5239bd1c }
+summary: Gaia DR4 的 100 秒差距亮度与视差筛选样本，共 277,945 个源（G ≥ 7），以及 88 个星座的三维连线。
 sources:
 
 - cite: Gaia Collaboration (2026), Gaia Data Release 4
@@ -23,7 +23,9 @@ sources:
 
 ## 选星
 
-查询 `gaiadr4.gaia_source` 中视差大于 10 毫角秒（距离小于 100 秒差距）、视差信噪比大于 10、G ≥ 7 的源（见 `pipeline/datasets/solar-neighbourhood/query.sql`），共 186 万个。其中大多数是没有 BP−RP 颜色的暗源，主要是拥挤天区里的虚假视差。参照 Gaia 近邻星表（GCNS, Gaia Collaboration 2021）的做法，只保留 RUWE < 1.4、且有 BP−RP 颜色或视差优于 5% 的源，剩下 273 662 颗。少数没有颜色的星按主序的颜色–星等关系补一个颜色，仅用于着色。
+在 `gaiadr4.gaia_source` 查询 100 秒差距两侧的候选源，再减去 Gaia 为每个源给出的视差零点偏差。近邻层和银河层使用同样的零点处理。按改正后的视差选取距离小于 100 秒差距、视差信噪比大于 10、G ≥ 7 的源；同时要求 RUWE < 1.4，且有 BP−RP 颜色或视差信噪比大于 20。满足这些条件的源有 277,945 个。其中 8,245 个源的颜色由主序的颜色–星等关系补齐，仅用于着色。
+
+同批候选源按上一版发布的筛选口径可复现 273,662 个源。应用逐源视差零点改正后，有 4,283 个源纳入近邻层。查询和构建脚本记录在管线中。[`solar-neighbourhood` 数据管线](https://github.com/Atlantis138/cosmic-voyage/tree/main/pipeline/datasets/solar-neighbourhood)
 
 比 7 等亮的恒星在“Gaia DR4 三维银河”的肉眼亮星层里，两者互不重复。在 100 秒差距的球内，这一数据集取代银河数据集中的抽样恒星。
 
