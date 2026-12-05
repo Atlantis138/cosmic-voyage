@@ -3,6 +3,7 @@
 // stores.
 import { Vector3 } from 'three';
 import { CHAPTERS, SCENE_BY_ID, type Scene, TOURS, type TourId } from '../content/scenes';
+import { VIEWS as COSMIC_VIEW_NAMES } from '../content/strings/zh/cosmic';
 import { SCALES } from '../content/strings/zh/ui';
 import { Store } from '../engine/core/store';
 import type { ViewSpec } from '../engine/nav/navigator';
@@ -50,6 +51,10 @@ export interface Caption {
 export const SCALE_NAMES: Record<ScaleId, string> = SCALES;
 
 const CHAPTER_NAME = Object.fromEntries(CHAPTERS.map((c) => [c.id, c.name]));
+/** the views of the galaxies' scale (their data is loaded on demand) */
+const COSMIC_VIEWS = new Set(Object.keys(COSMIC_VIEW_NAMES));
+/** view scale (pc) from which the galaxies' data is loaded */
+const COSMIC_AT = 2e4;
 
 export class App {
   readonly engine: Engine;
@@ -120,7 +125,11 @@ export class App {
     for (const id of SOLAR_IDS) this.views.push({ id, scale: 'solar', view: sv[id], look: near });
     const nv = neighbourhoodViewSpecs();
     for (const id of NB_IDS) this.views.push({ id, scale: 'neighbourhood', view: nv[id], look: near });
-    e.onFrame((ctx) => this.watch(ctx.s));
+    e.onFrame((ctx) => {
+      this.watch(ctx.s);
+      // the galaxies' data before the view reaches them (the Galaxy's own scenes span 10-150 kpc)
+      if (ctx.s > COSMIC_AT) this.loadCosmic();
+    });
   }
 
   private loading: Promise<void> | null = null;
@@ -145,7 +154,18 @@ export class App {
           });
       }),
       this.neighbourhood.load(),
-      this.cosmic.load().then(() => {
+    ];
+    const r = await Promise.allSettled(jobs);
+    const bad = r.find((x) => x.status === 'rejected') as PromiseRejectedResult | undefined;
+    this.status.set({ loading: false, error: bad ? String(bad.reason) : '' });
+  }
+
+  private cosmicLoading: Promise<void> | null = null;
+
+  /** the galaxies: loaded once the view grows beyond the Galaxy, or a scene of theirs is asked for */
+  loadCosmic(): Promise<void> {
+    this.cosmicLoading ??= this.cosmic.load().then(
+      () => {
         for (const v of this.cosmic.views)
           this.views.push({
             id: v.id,
@@ -157,11 +177,10 @@ export class App {
               this.showSys(CosmicModule.LOOK[v.id]?.sys ?? this.sysPref);
             },
           });
-      }),
-    ];
-    const r = await Promise.allSettled(jobs);
-    const bad = r.find((x) => x.status === 'rejected') as PromiseRejectedResult | undefined;
-    this.status.set({ loading: false, error: bad ? String(bad.reason) : '' });
+      },
+      (e) => this.status.set({ error: String(e) }),
+    );
+    return this.cosmicLoading;
   }
 
   /** galaxy layer switches: the default set, or only the given ones */
@@ -269,7 +288,9 @@ export class App {
       return true;
     };
     this.pending = sc.id;
-    if (!go()) this.loading?.then(() => this.pending === sc.id && go());
+    if (go()) return;
+    const wait = COSMIC_VIEWS.has(sc.view ?? sc.id) ? this.loadCosmic() : this.load();
+    wait.then(() => this.pending === sc.id && go());
   }
   private pending = '';
   /** the reader's small-body groups before a scene switched some on (restored once away from it) */

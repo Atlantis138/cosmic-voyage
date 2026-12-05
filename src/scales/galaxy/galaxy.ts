@@ -25,6 +25,7 @@ import { D2R, SUN_POSITION, smoothstep } from '../../engine/core/units';
 import { type LayerSpec, type PartManifest, PointDataset } from '../../engine/data/pointCloud';
 import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
 import { rampTexture, rawColor } from '../../engine/render/ramps';
+import { SkyCache } from '../../engine/render/skyCache';
 import { type BrightnessState, eyeWeight, glowBoost, limitingMag } from '../brightness';
 import { absPos, goTo, type NamedView, sph } from '../common';
 
@@ -86,6 +87,14 @@ const BY_ID: Record<string, GLayer> = Object.fromEntries(LAYERS.map((l) => [l.id
 /** ordinary stars: replaced by the 100 pc census inside its sphere */
 const POPS = ['ob', 'ms', 'md', 'gi', 'wd'];
 const NB_R = 100;
+/** layers whose every point stands for many stars (no part draws single stars) */
+const GLOW_ONLY = ['ms', 'md', 'gi', 'mc'];
+/** the fraction of them drawn near the Sun */
+const GLOW_NEAR = 0.5;
+/** the sky is drawn from a cube map within this distance of the Sun (pc; about 10 000 AU) */
+const SKY_R = 0.05;
+/** and recaptured when the camera has moved this far (pc; about 400 AU: the nearest stars in the map shift < 0.1°) */
+const SKY_EPS = 0.002;
 
 const bp = (v: number) => (v + 0.6) / 5.1;
 const RAMP = () =>
@@ -209,6 +218,12 @@ export class GalaxyModule implements SceneModule {
     this.root.add(this.ringGroup, this.nebGroup);
     this.nebGroup.renderOrder = -1;
     engine.world.add(this.root);
+    engine.scene.add(this.sky.mesh);
+    // a lost context takes the cube map's contents with it
+    engine.onContextChange(() => {
+      this.sky.dispose();
+      this.skyKey = '';
+    });
     this.store.subscribe(() => {
       this.gainsKey = '';
       this.applyLayers();
@@ -665,14 +680,19 @@ export class GalaxyModule implements SceneModule {
     // fewer of them cost nothing seen and save much of the work (not the sparse tracers: the halo streams need all)
     const fPop = q(on * Math.min(1, (3e4 / s) ** 0.75, (4e5 / s) ** 1.5));
     const fNb = q(on * Math.min(1, (1500 / s) ** 2));
-    const fracKey = `${fAll}|${fPop}|${fNb}`;
+    // near the Sun the layers that are only glow (each point stands for many stars) are thinned: seen from the solar
+    // system they make the faint band of the Milky Way, which half of the points draws as well (and the first
+    // screen loads that much less); they fill in on the way out
+    const fGlow = q(Math.min(1, Math.max(GLOW_NEAR, (s / 30) ** 0.26)));
+    const fracKey = `${fAll}|${fPop}|${fNb}|${fGlow}`;
     const liveKey = `${on}|${Object.values(st.layers).join()}|${st.budget}|${st.sys}|${fracKey}`;
     if (liveKey !== this.liveKey) {
       this.liveKey = liveKey;
       for (const d of this.datasets) {
         for (const L of d.layers.values()) {
           L.fade = on;
-          L.frac = L.spec.id === 'nb' ? Math.min(fAll, fNb) : POPS.includes(L.spec.id) ? fPop : fAll;
+          const id = L.spec.id;
+          L.frac = (id === 'nb' ? Math.min(fAll, fNb) : POPS.includes(id) ? fPop : fAll) * (GLOW_ONLY.includes(id) ? fGlow : 1);
         }
         d.allocate();
       }
@@ -710,6 +730,7 @@ export class GalaxyModule implements SceneModule {
         const m0 = L.minPx || 1.35;
         u.uMinPx.value = (m0 + (1.5 - m0) * w) * dpr;
       }
+    this.updateSky(ctx, w);
     // overlays
     const ro = this.ringOpacity(s) * (st.rings ? 1 : 0);
     // inside the disc (in either mode) the rings and the arm model would only cut across the view
@@ -738,6 +759,125 @@ export class GalaxyModule implements SceneModule {
 
   private nearK = 0;
   private lmPos: Vector3[] = [];
+
+  // ---------------- the sky seen from the solar system (render/skyCache.ts) ----------------
+  private sky = new SkyCache();
+  /** off: every point drawn every frame (for comparison) */
+  skyEnabled = true;
+  skyN = 0;
+  /** where the sky was captured (absolute pc), and the settings it was captured with */
+  private skyAt = new Vector3();
+  private skyKey = '';
+  private prevKey = '';
+  /** where the camera came to rest, and since when */
+  private restAt = new Vector3();
+  private restT = 0;
+
+  /** what the naked-eye picture depends on, besides the view direction */
+  private eyeKey(w: number): string {
+    let a = 0;
+    let b = 0;
+    let c = 0;
+    let i = 0;
+    for (const d of this.datasets)
+      for (const P of d.parts) {
+        const u = P.mat.uniforms;
+        const k = (i++ % 97) + 1;
+        const v = (x: unknown) => x as number;
+        a += (v(u.uKe.value) * 1e4 + v(u.uWt.value)) * k;
+        b +=
+          (v(u.uMlim.value) +
+            v(u.uDiff.value) +
+            v(u.uNear.value) * 7 +
+            v(u.uNearR.value) +
+            v(u.uSharp.value) * 3 +
+            v(u.uColMode.value) * 5 +
+            v(u.uHoleK.value) * 11) *
+          k;
+        c += (P.layer.live ? P.drawn + 1 : 0) * k;
+      }
+    return `${w}|${this.fade}|${a.toPrecision(9)}|${b.toPrecision(9)}|${c}`;
+  }
+
+  /**
+   * Near the Sun, in the naked-eye rendering, the stars are drawn from a cube map captured once (the bright stars stay
+   * points, so the nearest of them still shift as the camera moves). Captured when the camera has come to rest within
+   * SKY_R of the Sun with everything loaded; valid while it stays within SKY_EPS of that place and nothing changed.
+   */
+  private updateSky(ctx: FrameContext, w: number) {
+    const e = this.engine;
+    const cam = ctx.camAbs;
+    const near = this.skyEnabled && e.hdr && w === 1 && this.fade === 1 && cam.distanceTo(this.sun) < SKY_R;
+    if (!near) {
+      this.showSky(false);
+      if (this.sky.ready && cam.distanceTo(this.sun) > 50 * SKY_R) this.sky.dispose();
+      return;
+    }
+    if (cam.distanceTo(this.restAt) > SKY_EPS / 20) {
+      this.restAt.copy(cam);
+      this.restT = ctx.now;
+    }
+    const key = this.eyeKey(w);
+    const stable = key === this.prevKey;
+    this.prevKey = key;
+    const valid = this.sky.ready && key === this.skyKey && cam.distanceTo(this.skyAt) < SKY_EPS;
+    if (!valid && stable && !this.busy && ctx.now - this.restT > 250) {
+      this.captureSky(ctx);
+      this.skyKey = key;
+      this.skyAt.copy(cam);
+    }
+    const on = this.sky.ready && key === this.skyKey && cam.distanceTo(this.skyAt) < SKY_EPS;
+    if (on && !this.skyOn) e.dirty();
+    this.showSky(on);
+    if (on) {
+      e.camera.updateMatrixWorld();
+      if (this.sky.aim(e.camera, 1.5 * e.dpr, ctx.pxScale)) e.dirty();
+    }
+  }
+
+  private skyOn = false;
+  /** the sky from the cube map plus the stars seen one by one as points, or every point */
+  private showSky(on: boolean) {
+    if (on === this.skyOn && !on) return;
+    this.skyOn = on;
+    this.sky.mesh.visible = on;
+    for (const d of this.datasets)
+      for (const P of d.parts) {
+        const single = P.m.weight < 1.5;
+        P.group.visible = !on || single;
+        P.mat.uniforms.uLive.value = on && single ? 1 : 0;
+      }
+  }
+
+  private captureSky(ctx: FrameContext) {
+    const e = this.engine;
+    const parts = this.datasets.flatMap((d) => d.parts);
+    const saved = parts.map((P) => P.mat.uniforms.uMinPx.value as number);
+    const keep = [this.ringGroup.visible, this.nebGroup.visible, !!this.modelGroup?.visible];
+    this.ringGroup.visible = this.nebGroup.visible = false;
+    if (this.modelGroup) this.modelGroup.visible = false;
+    for (const P of parts) {
+      P.group.visible = true;
+      P.mat.uniforms.uLive.value = 0;
+    }
+    // face size: about two texels per CSS pixel of the screen (the dots are sized in CSS pixels; coarser texels turn
+    // the faint glow into visible grain), within 6 x 8 bytes a texel (1536: 113 MB, freed away from the Sun)
+    const css = ctx.pxScale / e.dpr;
+    const cap = this.skyN || (e.isMobile ? 1024 : 1536);
+    const n = Math.min(cap, this.skyN || ([768, 1024, 1536].find((x) => x >= 2 * css) ?? 1536));
+    const pos = e.camera.position;
+    this.sky.capture(e.renderer, this.root, pos, n, 1.5 * e.dpr, ctx.pxScale, (px) => {
+      parts.forEach((P, i) => {
+        const u = P.mat.uniforms;
+        u.uMinPx.value = px ?? saved[i];
+        u.uCube.value = px ? 1 : 0;
+      });
+    });
+    this.ringGroup.visible = keep[0];
+    this.nebGroup.visible = keep[1];
+    if (this.modelGroup) this.modelGroup.visible = keep[2];
+    this.skyOn = false;
+  }
 
   landmarks(out: Landmark[]) {
     if (!this.ready || this.fade < 0.05) return;

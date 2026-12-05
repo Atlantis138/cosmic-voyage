@@ -30,7 +30,7 @@ uniform float uMagA; uniform float uMagB; uniform float uMref;
 uniform vec3 uHoleC; uniform float uHoleR; uniform float uHoleK;
 uniform float uK; uniform float uDens; uniform float uS;
 uniform float uEye; uniform float uKe; uniform float uMlim; uniform float uWt; uniform float uDiff;
-uniform float uNear; uniform float uNearR;
+uniform float uNear; uniform float uNearR; uniform float uCube; uniform float uLive;
 #ifndef STARS
 uniform float uComp; uniform float uSel[64]; uniform float uRmax; uniform vec3 uSunRel; uniform float uTint;
 uniform vec3 uSlabN; uniform float uSlabD; uniform float uSlabW; uniform float uFocus; uniform float uFar; uniform float uLw;
@@ -98,6 +98,12 @@ void main(){
     float nr = uNear * (1.0 - smoothstep(uNearR * 0.5, uNearR, dist));
     if (uWt < 1.5) {
       I = max(I, min(I * 3000.0, 60.0) * nr) * (1.0 - 0.6 * (uNear - nr));
+      // the sky cached in a cube map (render/skyCache.ts) is split below the limiting magnitude: the stars one can
+      // see one by one stay sharp points on the screen (uLive), the fainter ones go into the map with the glow (uCube)
+      if (uCube + uLive > 0.0) {
+        bool seen = M + 5.0 * log(dist / 10.0) / 2.302585 < uMlim + 2.0;
+        if (uCube > 0.0 ? seen : !seen) I = 0.0;
+      }
       // one star: a point that never grows with nearness, slightly larger when bright, with a soft halo
       pxE = uMinPx * clamp(pow(max(I, 1.0), 0.25), 1.0, 7.0);
       halo = clamp((pxE / uMinPx - 1.0) / 2.0, 0.0, 1.0);
@@ -118,6 +124,9 @@ void main(){
   // blend the two renderings, conserving the light of the dot
   float px = mix(pxM, pxE, uEye);
   float a = ((1.0 - uEye) * aM * pxM * pxM + uEye * aE * pxE * pxE) / (px * px);
+  // drawn into a cube map face (render/skyCache.ts): towards the face's edges a texel covers a smaller angle, so the
+  // dot is drawn larger there, keeping its light, to keep its angular size
+  if (uCube > 0.0) { float g = pow(dist / depth, 1.5); px *= g; a /= g * g; }
   vS = uEye * halo;
 #ifndef STARS
   // slice mode: only a slab of fixed thickness through the Milky Way
@@ -192,6 +201,8 @@ export function makePointMaterial(o: PointMaterialOptions): ShaderMaterial {
     uHoleK: { value: 0 },
     uNear: { value: 0 },
     uNearR: { value: 20 },
+    uCube: { value: 0 },
+    uLive: { value: 0 },
   };
   if (o.flavour === 'galaxies') {
     const sel = o.sel && o.sel.length === 64 ? o.sel : new Array(64).fill(1);
