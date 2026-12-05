@@ -1,6 +1,8 @@
 // Smoke test of the built site (pnpm build && pnpm e2e). The viewer part needs the data files under public/data
 // (a checkout of the `data` branch); without them it only checks that the engine starts.
 import { expect, test } from '@playwright/test';
+import { AU } from '../../src/engine/core/units';
+import type { App } from '../../src/ui/app';
 
 test('home page links to the viewer, the tour and the articles', async ({ page }) => {
   await page.goto('./');
@@ -79,4 +81,45 @@ test('zooming in stops at what is drawn', async ({ page }) => {
   const s = await page.evaluate(() => (window as unknown as W).cv.engine.ctx.s);
   // outside the Sun (radius 2.25e-8 pc)
   expect(s).toBeGreaterThan(2.25e-8);
+});
+
+test('orbit zoom slows near the Sun and retreat keeps the current centre', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('./explore/#earth');
+  await page.waitForFunction(() => (window as unknown as { cv?: App }).cv?.galaxy.ready);
+
+  const result = await page.evaluate(async (au) => {
+    const { engine } = (window as unknown as { cv: App }).cv;
+    const { nav, canvas } = engine;
+    const wheel = (deltaY: number) => canvas.dispatchEvent(new WheelEvent('wheel', { deltaY, cancelable: true }));
+    const ratios = [1, 30, 3000, 1 / au].map((distance) => {
+      nav.goView({ anchor: 'sun', target: [0, 0, 0], cam: [0, 0, distance * au] }, true);
+      const before = nav.scale();
+      wheel(-100);
+      return nav.scale() / before;
+    });
+
+    const earthR = engine.anchors.get('earth').radius;
+    nav.goView({ anchor: 'earth', target: [0.6 * earthR, 0, 18 * earthR], cam: [0, 0, 2 * earthR] }, true);
+    const centre = nav.controls.target.clone().sub(engine.anchorLocal('earth'));
+    const before = nav.scale();
+    // Start a fresh outward zoom with Earth close enough to the ray to have been selected as a new centre.
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    wheel(120);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return {
+      ratios,
+      retreat: nav.scale() / before,
+      centreDrift: nav.controls.target.clone().sub(engine.anchorLocal('earth')).distanceTo(centre) / earthR,
+    };
+  }, AU);
+
+  const [inner, outer, distant, far] = result.ratios;
+  expect(inner).toBeCloseTo(0.95 ** (1.15 * 0.35), 6);
+  expect(inner).toBeGreaterThan(outer);
+  expect(outer).toBeGreaterThan(distant);
+  expect(distant).toBeGreaterThan(far);
+  expect(far).toBeCloseTo(0.95 ** 1.15, 6);
+  expect(result.retreat).toBeCloseTo(0.95 ** (-1.2 * 1.15 * 0.35), 6);
+  expect(result.centreDrift).toBeLessThan(1e-5);
 });

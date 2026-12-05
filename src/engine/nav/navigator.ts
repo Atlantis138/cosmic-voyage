@@ -9,8 +9,16 @@
 // means most of its travel happens while the view is wide (the idea of van Wijk & Nuij 2003).
 import { Quaternion, Spherical, Vector3 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { D2R } from '../core/units';
+import { D2R, smoothstep } from '../core/units';
 import type { Engine } from '../render/engine';
+
+// Three's declarations omit the internal hooks called by its wheel, mouse and touch handlers.
+declare module 'three/examples/jsm/controls/OrbitControls.js' {
+  interface OrbitControls {
+    _dollyIn(scale: number): void;
+    _dollyOut(scale: number): void;
+  }
+}
 
 export type NavMode = 'orbit' | 'fly';
 
@@ -29,7 +37,18 @@ const vO = new Vector3();
 class FreeOrbit extends OrbitControls {
   /** told the new up direction after a vertical turn (the navigator keeps OrbitControls' frame in step) */
   onUp: (up: Vector3) => void = () => {};
+  /** adjust the actual radius multiplier before OrbitControls applies it */
+  onDolly: (factor: number) => number = (factor) => factor;
   private pitchV = 0;
+
+  override _dollyIn(scale: number) {
+    super._dollyIn(this.onDolly(scale));
+  }
+
+  override _dollyOut(scale: number) {
+    // Three divides by this value. Pinching can call this hook in either direction.
+    super._dollyOut(1 / this.onDolly(1 / scale));
+  }
 
   // replaces OrbitControls' own (which changes the clamped polar angle); called by its mouse, touch and keys handlers
   _rotateUp(angle: number) {
@@ -170,6 +189,7 @@ export class Navigator {
     const cam = engine.camera;
     const c = new FreeOrbit(cam, engine.canvas);
     c.onUp = (u) => this.setUp(u);
+    c.onDolly = (factor) => (factor > 0 && Number.isFinite(factor) ? Math.exp(this.orbitZoomDelta(Math.log(factor))) : 1);
     c.enableDamping = true;
     c.dampingFactor = 0.08;
     c.rotateSpeed = 0.6;
@@ -245,12 +265,14 @@ export class Navigator {
     this.engine.dirty();
   }
 
-  flySpeed(): number {
-    // calmer near the Sun: about a third of the speed inside the planetary system, the full speed beyond ~1 pc
+  private solarSpeedFactor(): number {
+    // About a third of the response within 2 AU, blending to full response at 1 pc.
     const dSun = this.engine.anchorLocal('sun', this.vSun).distanceTo(this.engine.camera.position);
-    const t = Math.min(1, Math.max(0, (Math.log10(Math.max(dSun, 1e-12)) + 5) / 5));
-    const calm = 0.35 + 0.65 * t * t * (3 - 2 * t);
-    return Math.min(3e10, Math.max(1e-13, 0.4 * calm * this.engine.nearestLandmark())) * 2 ** this.lvl;
+    return 0.35 + 0.65 * smoothstep(-5, 0, Math.log10(Math.max(dSun, 1e-12)));
+  }
+
+  flySpeed(): number {
+    return Math.min(3e10, Math.max(1e-13, 0.4 * this.solarSpeedFactor() * this.engine.nearestLandmark())) * 2 ** this.lvl;
   }
 
   private focusR(): number {
@@ -443,20 +465,14 @@ export class Navigator {
     if (this.mode === 'fly') changed = this.flyUpdate(dt, now);
     else {
       moving = this.keyMove(dt) || moving;
-      // the minimum orbit distance: just above the surface of the followed body
-      const f = this.engine.follow;
-      const a = f && this.engine.anchors.has(f) ? this.engine.anchors.get(f) : null;
-      if (this.slide && this.tween) this.slide = null;
+      if (this.tween) this.cancelZoomSlide();
       if (this.slide) {
         const k = Math.min(1, (now - this.slide.s) / 350);
         this.controls.target.lerpVectors(this.slide.from, this.slide.to, k * k * (3 - 2 * k));
         if (k >= 1) this.slide = null;
         moving = true;
       }
-      // a flight or a pan may have brought the camera closer than the last limit: it never pushes the camera out
-      const dT = cam.position.distanceTo(this.controls.target);
-      if (Number.isFinite(dT) && !(this.minR <= dT)) this.minR = Math.max(1e-13, dT);
-      this.controls.minDistance = Math.max(a?.radius ? a.radius * 1.15 : 0, this.minR);
+      this.updateOrbitLimit();
       if (!this.tween) changed = this.controls.update() || this.controls.autoRotate;
     }
     const fov = this.fovDeg;
@@ -498,9 +514,9 @@ export class Navigator {
       }
     }
     if (z) {
-      this.zoomStart();
+      const delta = this.orbitZoomDelta(-z * 1.4 * dt);
       this.kbOff.copy(cam.position).sub(c.target);
-      const len = Math.min(c.maxDistance, Math.max(c.minDistance, this.kbOff.length() * Math.exp(-z * 1.4 * dt)));
+      const len = Math.min(c.maxDistance, Math.max(c.minDistance, this.kbOff.length() * Math.exp(delta)));
       cam.position.copy(c.target).add(this.kbOff.setLength(len));
     }
     cam.lookAt(c.target);
@@ -582,19 +598,42 @@ export class Navigator {
     return ds[ds.length >> 1];
   }
 
-  private zoomT = 0;
-  /** the closest the orbit may come to its centre when following nothing (set when a zoom starts, see zoomStart) */
+  private zoomT = Number.NEGATIVE_INFINITY;
+  /** the closest the orbit may come to its centre when following nothing (set by startZoomIn) */
   private minR = 1e-13;
-  /** the orbit centre gliding onto what is looked at (see zoomStart) */
+  /** the orbit centre gliding onto what is looked at (see startZoomIn) */
   private slide: { s: number; from: Vector3; to: Vector3 } | null = null;
-  private orbitTouches = new Set<number>();
   private vT = new Vector3();
+
+  private cancelZoomSlide() {
+    if (!this.slide) return;
+    this.slide = null;
+    this.minR = 1e-13;
+  }
+
+  private updateOrbitLimit() {
+    const e = this.engine;
+    const f = e.follow;
+    const radius = f && e.anchors.has(f) ? e.anchors.get(f).radius : 0;
+    // A flight or a pan may have placed the camera closer than the last zoom limit.
+    const dT = e.camera.position.distanceTo(this.controls.target);
+    if (Number.isFinite(dT) && this.minR > dT) this.minR = Math.max(1e-13, dT);
+    this.controls.minDistance = Math.max(radius * 1.15, this.minR);
+  }
+
+  private orbitZoomDelta(delta: number): number {
+    if (delta === 0) return 0;
+    if (delta < 0) this.startZoomIn();
+    else this.cancelZoomSlide();
+    this.updateOrbitLimit();
+    return delta * this.solarSpeedFactor();
+  }
 
   /** Orbit mode takes its centre for what is being looked at: the zoom heads for it, and the scale of the view (which
    * decides what is drawn) is the distance to it. Panning can leave it anywhere, also in empty space (an off-centre
    * pinch moves it too): then zooming in only closes in on nothing, past which the view could go on for tens of
    * powers of ten without anything changing on the screen, and all of them had to be zoomed back out. So at the start
-   * of every zoom the centre is checked against what is drawn:
+   * of an inward zoom the centre is checked against what is drawn:
    * 1. something drawn near it (within a quarter of the viewing distance): it is what is looked at, nothing changes;
    * 2. else, what lies in the middle of the view becomes the centre, which glides onto it: a landmark (the Sun, a
    *    planet, the Galactic centre, a galaxy group) within about 60 px of the middle; or else the nearest star or
@@ -602,7 +641,7 @@ export class Navigator {
    * 3. the zoom stops at a tenth of how far the centre is from what is drawn (Engine.contentDistance: a body's
    *    surface, or a star or galaxy plus the closest approach that still shows something), never further out than the
    *    camera already is, so it does not jump. No zoom can sink into scales where nothing is drawn. */
-  private zoomStart() {
+  private startZoomIn() {
     const now = performance.now();
     const fresh = now - this.zoomT > 400;
     this.zoomT = now;
@@ -726,15 +765,7 @@ export class Navigator {
     }
     if (e.pointerType !== 'mouse') this.drag.t0 = { x: e.clientX, y: e.clientY, s: performance.now() };
     if (this.mode !== 'fly') {
-      this.slide = null;
-      // a second finger: a pinch (zoom) begins
-      if (e.pointerType === 'touch') {
-        this.orbitTouches.add(e.pointerId);
-        if (this.orbitTouches.size === 2) {
-          this.zoomT = 0;
-          this.zoomStart();
-        }
-      }
+      this.cancelZoomSlide();
       return;
     }
     try {
@@ -766,7 +797,6 @@ export class Navigator {
   };
 
   private pup = (e: PointerEvent) => {
-    this.orbitTouches.delete(e.pointerId);
     const dr = this.drag;
     if (dr.t0 && e.pointerType !== 'mouse') {
       const t = dr.t0;
@@ -798,11 +828,7 @@ export class Navigator {
   };
 
   private wheel = (e: WheelEvent) => {
-    if (this.mode !== 'fly') {
-      this.tween = null;
-      this.zoomStart();
-      return;
-    }
+    if (this.mode !== 'fly') return;
     e.preventDefault();
     const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
     this.glide((-Math.max(-300, Math.min(300, dy)) / 100) * 1.6);
