@@ -1207,3 +1207,22 @@ details.fine > summary {
     border-color: var(--line);
   }
 }
+
+/* no WebGL: a plain message instead of the viewer */
+.viewer.nogl {
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.nogl-box {
+  max-width: 34em;
+  color: #dfe6f2;
+  line-height: 1.7;
+}
+.nogl-box h1 {
+  font-size: 24px;
+  margin: 0 0 12px;
+}
+.nogl-box a {
+  color: #9cc8ff;
+}

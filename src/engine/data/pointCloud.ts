@@ -15,6 +15,7 @@ import {
   Vector3,
 } from 'three';
 import { makePointMaterial, POINTS_RENDER_ORDER, type PointFlavour } from '../render/pointMaterial';
+import { PartIndex } from './pointIndex';
 
 export interface PartManifest {
   weight: number;
@@ -55,6 +56,8 @@ export class PointPart {
   readonly req: boolean[] = [];
   target = 0;
   drawn = 0;
+  /** spatial index of the loaded chunks, for nearest-point and pick queries (built when first asked for) */
+  private index: PartIndex | null = null;
   constructor(
     readonly m: PartManifest,
     readonly layer: PointLayer,
@@ -65,6 +68,53 @@ export class PointPart {
   /** real objects represented by one drawn point */
   perPoint(): number {
     return this.m.weight * (this.m.count / Math.max(1, this.drawn || this.m.count));
+  }
+
+  /** whether chunks have arrived since the index was built */
+  get stale(): boolean {
+    return !this.index || this.index.built !== this.chunks.filter(Boolean).length;
+  }
+
+  /** the index, rebuilt when chunks have arrived since */
+  ready(): PartIndex {
+    const idx = (this.index ??= new PartIndex());
+    if (idx.built !== this.chunks.filter(Boolean).length)
+      idx.build(this.chunks.map((c) => (c ? { pos: c.geometry.attributes.position.array as Int16Array } : undefined)));
+    return idx;
+  }
+
+  /** how many points of each chunk are drawn */
+  private limits(): number[] {
+    return this.m.files.map((_, i) => {
+      const c = this.chunks[i];
+      return c?.visible ? c.geometry.drawRange.count : 0;
+    });
+  }
+
+  private span(): [number, number, number] {
+    const m = this.m;
+    return [m.hi[0] - m.lo[0], m.hi[1] - m.lo[1], m.hi[2] - m.lo[2]];
+  }
+
+  /** squared distance from `c` (part-local) to the nearest drawn point; its local position goes to `out` */
+  nearest(c: [number, number, number], out: number[], within = Number.POSITIVE_INFINITY): number {
+    return this.ready().nearest(c, this.span(), this.limits(), out, within);
+  }
+
+  /** squared distance from `c` (part-local) to the part's box */
+  boxDist2(c: [number, number, number]): number {
+    const s = this.span();
+    let d = 0;
+    for (let i = 0; i < 3; i++) {
+      const x = Math.max(-c[i], 0, c[i] - s[i]);
+      d += x * x;
+    }
+    return d;
+  }
+
+  /** depths along a ray from `o` (part-local) of the drawn points within the cone */
+  cone(o: [number, number, number], dir: [number, number, number], tan2: number, out: number[]) {
+    this.ready().cone(o, dir, tan2, this.span(), this.limits(), out);
   }
 }
 
@@ -261,6 +311,7 @@ export class PointDataset {
     pts.renderOrder = POINTS_RENDER_ORDER;
     P.chunks[i] = pts;
     P.group.add(pts);
+    this.indexSoon();
     if (!this.drawPending) {
       this.drawPending = true;
       requestAnimationFrame(() => {
@@ -268,6 +319,23 @@ export class PointDataset {
         this.updateDraw();
       });
     }
+  }
+
+  private indexTimer = 0;
+
+  /** build the spatial indices of the parts that got new chunks, one part per idle moment, once loading pauses */
+  private indexSoon() {
+    clearTimeout(this.indexTimer);
+    this.indexTimer = window.setTimeout(() => {
+      const idle = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 16));
+      const next = () => {
+        const P = this.parts.find((x) => x.stale && x.chunks.some(Boolean));
+        if (!P) return;
+        P.ready();
+        idle(next);
+      };
+      idle(next);
+    }, 400);
   }
 
   updateDraw() {
@@ -299,56 +367,43 @@ export class PointDataset {
     return this.inflight > 0 || this.queue.length > 0;
   }
 
-  /** visible points within `rpx` pixels of a ray: their distances along it (for picking a depth) */
   /** distance from `p` to the nearest point drawn (Infinity if none); its position goes to `out` */
   nearest(p: Vector3, skip?: (L: PointLayer) => boolean, out?: Vector3): number {
-    const c = new Vector3();
+    const hit = [0, 0, 0];
     let best = Number.POSITIVE_INFINITY;
-    for (const P of this.parts) {
-      if (!P.layer.live || !this.active(P) || !P.drawn || skip?.(P.layer)) continue;
-      P.group.getWorldPosition(c);
-      c.subVectors(p, c);
-      const sp = P.mat.uniforms.uSpan.value as Vector3;
-      for (const ch of P.chunks) {
-        if (!ch?.visible) continue;
-        const a = ch.geometry.attributes.position.array as Int16Array;
-        const n = Math.min(ch.geometry.drawRange.count, a.length / 3);
-        for (let k = 0; k < n; k++) {
-          const x = ((a[k * 3] / 32767) * 0.5 + 0.5) * sp.x - c.x;
-          const y = ((a[k * 3 + 1] / 32767) * 0.5 + 0.5) * sp.y - c.y;
-          const z = ((a[k * 3 + 2] / 32767) * 0.5 + 0.5) * sp.z - c.z;
-          const d2 = x * x + y * y + z * z;
-          if (d2 < best) {
-            best = d2;
-            out?.set(x, y, z).add(p);
-          }
-        }
+    // the parts nearest first: one whose box is farther than the best point so far is skipped
+    const cand = this.parts
+      .filter((P) => P.layer.live && this.active(P) && P.drawn && !skip?.(P.layer))
+      .map((P) => {
+        // the point relative to the part's box corner (both in the same, origin-relative frame)
+        const c = P.group.getWorldPosition(new Vector3());
+        const q: [number, number, number] = [p.x - c.x, p.y - c.y, p.z - c.z];
+        return { P, c, q, d: P.boxDist2(q) };
+      })
+      .sort((a, b) => a.d - b.d);
+    for (const { P, c, q, d } of cand) {
+      if (d >= best) break;
+      const d2 = P.nearest(q, hit, best);
+      if (d2 < best) {
+        best = d2;
+        out?.set(hit[0] + c.x, hit[1] + c.y, hit[2] + c.z);
       }
     }
     return Math.sqrt(best);
   }
 
+  /** depths along a ray of the drawn points within the cone tan² = `tan2` around it */
   depthsAlong(origin: Vector3, dir: Vector3, tan2: number, out: number[], skip?: (L: PointLayer) => boolean) {
     const c = new Vector3();
-    const sp = new Vector3();
+    const o: [number, number, number] = [0, 0, 0];
+    const d: [number, number, number] = [dir.x, dir.y, dir.z];
     for (const P of this.parts) {
       if (!P.layer.live || !this.active(P) || !P.drawn || skip?.(P.layer)) continue;
-      // camera relative to the part's box corner (both in the same, origin-relative frame)
       P.group.getWorldPosition(c);
-      c.subVectors(origin, c);
-      sp.copy(P.mat.uniforms.uSpan.value as Vector3);
-      for (const ch of P.chunks) {
-        if (!ch?.visible) continue;
-        const a = ch.geometry.attributes.position.array as Int16Array;
-        const n = Math.min(ch.geometry.drawRange.count, a.length / 3);
-        for (let k = 0; k < n; k++) {
-          const x = ((a[k * 3] / 32767) * 0.5 + 0.5) * sp.x - c.x;
-          const y = ((a[k * 3 + 1] / 32767) * 0.5 + 0.5) * sp.y - c.y;
-          const z = ((a[k * 3 + 2] / 32767) * 0.5 + 0.5) * sp.z - c.z;
-          const al = x * dir.x + y * dir.y + z * dir.z;
-          if (al > 0 && x * x + y * y + z * z - al * al < tan2 * al * al) out.push(al);
-        }
-      }
+      o[0] = origin.x - c.x;
+      o[1] = origin.y - c.y;
+      o[2] = origin.z - c.z;
+      P.cone(o, d, tan2, out);
     }
   }
 }

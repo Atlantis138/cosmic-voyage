@@ -8,6 +8,11 @@ export const UI = {
   loading: '正在载入星表…',
   streaming: (pct: number) => `星点陆续传入中 ${pct}%（先到的就是均匀的子样本，画面会逐渐变密）`,
   loadError: (e: string) => `部分数据载入失败：${e}`,
+  noGlTitle: '这个浏览器打不开三维画面',
+  noGlText: '漫游需要 WebGL 2。请换用较新版本的 Chrome、Edge、Firefox 或 Safari，或检查是否关闭了硬件加速。',
+  noGlHome: '回到首页',
+  noGlLearn: '先读文章',
+  glLost: '显卡暂时中断了画面，正在恢复…',
   shown: (stars: string, galaxies: string) =>
     [stars && `${stars} 颗恒星`, galaxies && `${galaxies} 个星系与类星体`].filter(Boolean).join(' · ') || ' ',
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { SCENE_BY_ID, TOURS, type TourId } from '../content/scenes';
+import { UI } from '../content/strings/zh/ui';
 import { App, type ViewerConfig } from './app';
 import Hud from './Hud';
 
@@ -13,9 +14,18 @@ export default function Viewer(props: ViewerConfig) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const [app, setApp] = useState<App | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!canvas.current || !labels.current) return;
-    const a = new App(canvas.current, labels.current, props);
+    let a: App;
+    try {
+      if (!document.createElement('canvas').getContext('webgl2')) throw new Error('no WebGL 2');
+      a = new App(canvas.current, labels.current, props);
+    } catch (e) {
+      console.error(e);
+      setFailed(true);
+      return;
+    }
     window.cv = a;
     a.start();
     setApp(a);
@@ -63,6 +73,18 @@ export default function Viewer(props: ViewerConfig) {
       a.engine.stop();
     };
   }, [props]);
+  if (failed)
+    return (
+      <div className="viewer nogl">
+        <div className="nogl-box">
+          <h1>{UI.noGlTitle}</h1>
+          <p>{UI.noGlText}</p>
+          <p>
+            <a href={props.base}>{UI.noGlHome}</a> · <a href={`${props.base}learn/`}>{UI.noGlLearn}</a>
+          </p>
+        </div>
+      </div>
+    );
   return (
     <div className="viewer">
       <canvas ref={canvas} className="gl" />

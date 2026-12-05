@@ -2,6 +2,7 @@
 // Layout of the text pages (home, articles, datasets, credits). The viewer (explore.astro) is full-screen and has its own.
 import '../styles/site.css';
 import { SITE } from '../content/strings/zh/site';
+import Meta from './Meta.astro';
 
 interface Props {
   title?: string;
@@ -21,11 +22,8 @@ const nav: [string, string][] = [
 
 <html lang="zh-CN">
   <head>
-    <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>{title ? `${title} · ${SITE.name}` : `${SITE.name} · ${SITE.tagline}`}</title>
-    <meta name="description" content={description} />
-    <link rel="icon" href={`${base}favicon.svg`} type="image/svg+xml" />
+    <Meta title={title ? `${title} · ${SITE.name}` : `${SITE.name} · ${SITE.tagline}`} description={description} />
   </head>
   <body>
     <header class="site-head">

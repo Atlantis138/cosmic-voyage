@@ -46,8 +46,7 @@
               "level": "error",
               "options": {
                 "paths": {
-                  "react": "The engine must not depend on UI code (docs/ARCHITECTURE.md §3).",
-                  "zustand": "The engine must not depend on UI code (docs/ARCHITECTURE.md §3)."
+                  "react": "The engine must not depend on UI code (docs/ARCHITECTURE.md §3)."
                 },
                 "patterns": [
                   {

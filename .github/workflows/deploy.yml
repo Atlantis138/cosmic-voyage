@@ -36,6 +36,9 @@ jobs:
           ref: data
           path: dist/data
       - run: rm -rf dist/data/.git
+      # smoke test of the built site with its data (the viewer starts, a tour runs) before anything is published
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

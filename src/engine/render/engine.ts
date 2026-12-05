@@ -194,8 +194,30 @@ export class Engine {
       timeMoved: false,
     };
     addEventListener('resize', this.resize);
+    // The browser may take the GPU context away (a phone putting the tab in the background, memory pressure). three
+    // keeps every buffer's data and re-uploads it once the context is back: draw again then.
+    canvas.addEventListener('webglcontextlost', this.onLost);
+    canvas.addEventListener('webglcontextrestored', this.onRestored);
     this.resize();
   }
+
+  /** the GPU context is lost (until it is restored) */
+  contextLost = false;
+  private lostListeners = new Set<(lost: boolean) => void>();
+  onContextChange(f: (lost: boolean) => void): () => void {
+    this.lostListeners.add(f);
+    return () => this.lostListeners.delete(f);
+  }
+  private onLost = (ev: Event) => {
+    ev.preventDefault();
+    this.contextLost = true;
+    for (const f of this.lostListeners) f(true);
+  };
+  private onRestored = () => {
+    this.contextLost = false;
+    this.resize();
+    for (const f of this.lostListeners) f(false);
+  };
 
   private makePost() {
     this.rt = new WebGLRenderTarget(4, 4, {
@@ -369,6 +391,8 @@ export class Engine {
   stop() {
     cancelAnimationFrame(this.raf);
     removeEventListener('resize', this.resize);
+    this.canvas.removeEventListener('webglcontextlost', this.onLost);
+    this.canvas.removeEventListener('webglcontextrestored', this.onRestored);
     this.nav.dispose();
     this.renderer.dispose();
   }
@@ -472,7 +496,7 @@ export class Engine {
     ctx.dMW = ctx.camAbs.length();
     ctx.s = viewScale(ctx.sGeo, ctx.dMW);
     for (const m of this.modules) moving = m.update(ctx) || moving;
-    if (!(this.needs || moving)) return;
+    if (!(this.needs || moving) || this.contextLost) return;
     this.lastRenderT = now;
     this.needs = false;
     // near plane: a fraction of the distance to the nearest surface, so planets close by are depth-sorted correctly

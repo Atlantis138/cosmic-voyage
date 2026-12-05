@@ -1,5 +1,7 @@
 ---
 import { getCollection } from 'astro:content';
+import { SITE } from '../content/strings/zh/site';
+import Meta from '../layouts/Meta.astro';
 import Viewer from '../ui/Viewer';
 import '../styles/viewer.css';
 
@@ -9,9 +11,8 @@ const base = import.meta.env.BASE_URL;
 ---
 <html lang="zh-CN">
   <head>
-    <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <title>漫游 · 宇宙漫游</title>
+    <Meta title={`${SITE.nav.explore} · ${SITE.name}`} description={SITE.exploreDescription} />
   </head>
   <body class="explore">
     <Viewer client:only="react" base={base} versions={versions} />

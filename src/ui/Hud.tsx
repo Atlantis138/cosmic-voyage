@@ -63,10 +63,18 @@ export default function Hud({ app, home }: { app: App; home: string }) {
       {tab && <Panel app={app} tab={tab} setTab={setTab} onClose={() => setTab(null)} home={home} />}
       <Progress app={app} />
       {status.error && <div className="toast err">{UI.loadError(status.error)}</div>}
+      <GlLost app={app} />
       <TimeBar app={app} />
       <Joystick app={app} />
     </div>
   );
+}
+
+/** a notice while the GPU context is lost */
+function GlLost({ app }: { app: App }) {
+  const [lost, setLost] = useState(app.engine.contextLost);
+  useEffect(() => app.engine.onContextChange(setLost), [app]);
+  return lost ? <div className="toast err">{UI.glLost}</div> : null;
 }
 
 const fmtN = (n: number) => (n >= 1e4 ? `${(n / 1e4).toFixed(n >= 1e6 ? 0 : 1)} 万` : n ? String(n) : '');
