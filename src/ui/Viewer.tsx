@@ -29,6 +29,9 @@ export default function Viewer(props: ViewerConfig) {
     window.cv = a;
     a.start();
     setApp(a);
+    // the published data and scripts never change: kept on the device for the next visit (public/sw.js)
+    if (import.meta.env.PROD && 'serviceWorker' in navigator)
+      navigator.serviceWorker.register(`${props.base}sw.js`, { scope: props.base }).catch(() => {});
     // deep links: #<scene id>, #tour-<n> (the main tour) or #tour-<chapter>-<n>. The solar-system and neighbourhood
     // scenes can be shown at once; the others once their catalogue is in: start at the Earth and fly there when it is.
     const route = (first: boolean) => {

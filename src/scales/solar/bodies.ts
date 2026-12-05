@@ -2,6 +2,7 @@
 // (public/data/solar_system.txt, sources listed in its system-sources.json), radii from IAU/NASA fact sheets.
 // Positions: planets, Pluto, the Moon and the Galilean moons from astronomy-engine (VSOP87 / analytic theories);
 // other bodies by two-body Kepler motion from the osculating elements below (a in AU, angles in degrees).
+import { BODY_NAMES } from '../../content/strings/zh/solar';
 
 export type BodyKind = 'star' | 'planet' | 'moon' | 'dwarf' | 'small';
 
@@ -30,10 +31,10 @@ export interface BodyDef {
 const RE = 6371;
 
 export const BODIES: BodyDef[] = [
-  { id: 'sun', name: '太阳', kind: 'star', r: 695700, color: '#FDB813', tex: '2k_sun.jpg', ae: 'Sun', mass: 1 },
+  { id: 'sun', name: BODY_NAMES.sun, kind: 'star', r: 695700, color: '#FDB813', tex: '2k_sun.jpg', ae: 'Sun', mass: 1 },
   {
     id: 'mercury',
-    name: '水星',
+    name: BODY_NAMES.mercury,
     kind: 'planet',
     r: 2439.7,
     color: '#A5A5A5',
@@ -43,7 +44,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'venus',
-    name: '金星',
+    name: BODY_NAMES.venus,
     kind: 'planet',
     r: 6051.8,
     color: '#E3BB76',
@@ -53,7 +54,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'earth',
-    name: '地球',
+    name: BODY_NAMES.earth,
     kind: 'planet',
     r: 6371.0,
     f: 0.00335,
@@ -64,7 +65,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'mars',
-    name: '火星',
+    name: BODY_NAMES.mars,
     kind: 'planet',
     r: 3389.5,
     f: 0.00589,
@@ -75,7 +76,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'jupiter',
-    name: '木星',
+    name: BODY_NAMES.jupiter,
     kind: 'planet',
     r: 69911,
     f: 0.06487,
@@ -87,7 +88,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'saturn',
-    name: '土星',
+    name: BODY_NAMES.saturn,
     kind: 'planet',
     r: 58232,
     f: 0.09796,
@@ -99,7 +100,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'uranus',
-    name: '天王星',
+    name: BODY_NAMES.uranus,
     kind: 'planet',
     r: 25362,
     f: 0.02293,
@@ -111,7 +112,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'neptune',
-    name: '海王星',
+    name: BODY_NAMES.neptune,
     kind: 'planet',
     r: 24622,
     f: 0.01708,
@@ -121,15 +122,24 @@ export const BODIES: BodyDef[] = [
     mass: 5.151e-5,
     ring: { inner: 0.000274, outer: 0.000421, color: '#6666FF', opacity: 0.08 },
   },
-  { id: 'pluto', name: '冥王星', kind: 'dwarf', r: 1188.3, color: '#e3d1ac', ae: 'Pluto', mass: 6.5526e-9 },
-  { id: 'moon', name: '月球', kind: 'moon', parent: 'earth', r: 1737.4, color: '#cccccc', tex: '2k_moon.jpg', ae: 'Moon' },
-  { id: 'io', name: '木卫一', kind: 'moon', parent: 'jupiter', r: 1821.6, color: '#F8E559', ae: 'io' },
-  { id: 'europa', name: '木卫二', kind: 'moon', parent: 'jupiter', r: 1560.8, color: '#C9C2BD', ae: 'europa' },
-  { id: 'ganymede', name: '木卫三', kind: 'moon', parent: 'jupiter', r: 2634.1, color: '#A09588', ae: 'ganymede' },
-  { id: 'callisto', name: '木卫四', kind: 'moon', parent: 'jupiter', r: 2410.3, color: '#6D6053', ae: 'callisto' },
+  { id: 'pluto', name: BODY_NAMES.pluto, kind: 'dwarf', r: 1188.3, color: '#e3d1ac', ae: 'Pluto', mass: 6.5526e-9 },
+  {
+    id: 'moon',
+    name: BODY_NAMES.moon,
+    kind: 'moon',
+    parent: 'earth',
+    r: 1737.4,
+    color: '#cccccc',
+    tex: '2k_moon.jpg',
+    ae: 'Moon',
+  },
+  { id: 'io', name: BODY_NAMES.io, kind: 'moon', parent: 'jupiter', r: 1821.6, color: '#F8E559', ae: 'io' },
+  { id: 'europa', name: BODY_NAMES.europa, kind: 'moon', parent: 'jupiter', r: 1560.8, color: '#C9C2BD', ae: 'europa' },
+  { id: 'ganymede', name: BODY_NAMES.ganymede, kind: 'moon', parent: 'jupiter', r: 2634.1, color: '#A09588', ae: 'ganymede' },
+  { id: 'callisto', name: BODY_NAMES.callisto, kind: 'moon', parent: 'jupiter', r: 2410.3, color: '#6D6053', ae: 'callisto' },
   {
     id: 'phobos',
-    name: '火卫一',
+    name: BODY_NAMES.phobos,
     kind: 'moon',
     parent: 'mars',
     r: 11.1,
@@ -138,7 +148,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'deimos',
-    name: '火卫二',
+    name: BODY_NAMES.deimos,
     kind: 'moon',
     parent: 'mars',
     r: 6.2,
@@ -147,7 +157,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'titan',
-    name: '土卫六',
+    name: BODY_NAMES.titan,
     kind: 'moon',
     parent: 'saturn',
     r: 2574.7,
@@ -156,7 +166,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'enceladus',
-    name: '土卫二',
+    name: BODY_NAMES.enceladus,
     kind: 'moon',
     parent: 'saturn',
     r: 252.1,
@@ -165,7 +175,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'titania',
-    name: '天卫三',
+    name: BODY_NAMES.titania,
     kind: 'moon',
     parent: 'uranus',
     r: 788.4,
@@ -174,7 +184,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'oberon',
-    name: '天卫四',
+    name: BODY_NAMES.oberon,
     kind: 'moon',
     parent: 'uranus',
     r: 761.4,
@@ -183,7 +193,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'triton',
-    name: '海卫一',
+    name: BODY_NAMES.triton,
     kind: 'moon',
     parent: 'neptune',
     r: 1353.4,
@@ -192,7 +202,7 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'charon',
-    name: '卡戎',
+    name: BODY_NAMES.charon,
     kind: 'moon',
     parent: 'pluto',
     r: 606,
@@ -200,11 +210,25 @@ export const BODIES: BodyDef[] = [
     el: [0.000130991169, 0, 112.81555403, 227.3508549, 0, 319.80890649],
     periodDays: 6.3872273,
   },
-  { id: 'ceres', name: '谷神星', kind: 'dwarf', r: 469.7, color: '#B0A090', el: [2.769, 0.076, 10.59, 80.33, 73.51, 6.77] },
-  { id: 'vesta', name: '灶神星', kind: 'small', r: 262.7, color: '#E0D0A0', el: [2.361, 0.088, 7.14, 103.85, 151.2, 96.16] },
+  {
+    id: 'ceres',
+    name: BODY_NAMES.ceres,
+    kind: 'dwarf',
+    r: 469.7,
+    color: '#B0A090',
+    el: [2.769, 0.076, 10.59, 80.33, 73.51, 6.77],
+  },
+  {
+    id: 'vesta',
+    name: BODY_NAMES.vesta,
+    kind: 'small',
+    r: 262.7,
+    color: '#E0D0A0',
+    el: [2.361, 0.088, 7.14, 103.85, 151.2, 96.16],
+  },
   {
     id: 'pallas',
-    name: '智神星',
+    name: BODY_NAMES.pallas,
     kind: 'small',
     r: 256,
     color: '#b6b3aa',
@@ -214,26 +238,49 @@ export const BODIES: BodyDef[] = [
   },
   {
     id: 'haumea',
-    name: '妊神星',
+    name: BODY_NAMES.haumea,
     kind: 'dwarf',
     r: 0.13 * RE,
     color: '#E6E6E6',
     el: [43.005, 0.195, 28.21, 121.87, 240.99, 191.2],
   },
-  { id: 'makemake', name: '鸟神星', kind: 'dwarf', r: 715, color: '#DD9988', el: [45.715, 0.155, 29.0, 79.4, 298.41, 140.05] },
-  { id: 'eris', name: '阋神星', kind: 'dwarf', r: 1163, color: '#EEEEEE', el: [67.781, 0.44, 44.04, 35.87, 151.4, 194.83] },
-  { id: 'sedna', name: '赛德娜', kind: 'dwarf', r: 500, color: '#AA3322', el: [506.6, 0.849, 11.93, 144.25, 311.29, 357.84] },
+  {
+    id: 'makemake',
+    name: BODY_NAMES.makemake,
+    kind: 'dwarf',
+    r: 715,
+    color: '#DD9988',
+    el: [45.715, 0.155, 29.0, 79.4, 298.41, 140.05],
+  },
+  {
+    id: 'eris',
+    name: BODY_NAMES.eris,
+    kind: 'dwarf',
+    r: 1163,
+    color: '#EEEEEE',
+    el: [67.781, 0.44, 44.04, 35.87, 151.4, 194.83],
+  },
+  {
+    id: 'sedna',
+    name: BODY_NAMES.sedna,
+    kind: 'dwarf',
+    r: 500,
+    color: '#AA3322',
+    el: [506.6, 0.849, 11.93, 144.25, 311.29, 357.84],
+  },
   {
     id: 'halley',
-    name: '哈雷彗星',
+    name: BODY_NAMES.halley,
     kind: 'small',
     r: 5.5,
     color: '#88EEEE',
+    // JPL osculating elements at 1994-02-17 (perihelion 1986-02-09)
     el: [17.834, 0.96714, 162.26, 58.42, 111.33, 38.38],
+    epoch: 2449400.5,
   },
   {
     id: 'arrokoth',
-    name: '天涯海角',
+    name: BODY_NAMES.arrokoth,
     kind: 'small',
     r: 17.3,
     color: '#ba8d7b',

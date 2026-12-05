@@ -1,6 +1,7 @@
 // The side panel (a bottom sheet on narrow screens), in three tabs: 场景 (tours and scenes), 图层 (brightness and the
 // layers of every scale, the current scale unfolded) and 设置 (quality, field of view, labels and the rest). With 说明
 // on, every layer shows its explanation; off, only the essentials.
+
 import { type ReactNode, useEffect, useState } from 'react';
 import { CHAPTERS, SCENES, TOURS } from '../content/scenes';
 import { LAYER_TEXT as CL, OVERLAY_TEXT } from '../content/strings/zh/cosmic';
@@ -17,8 +18,8 @@ import {
   QUALITY_NAMES,
   UI,
 } from '../content/strings/zh/ui';
+import { fmtCount, fmtDist } from '../content/strings/zh/units';
 import { BRIGHT_MODES } from '../scales/brightness';
-import { fmtDist } from '../scales/common';
 import { COSMIC_LAYERS, slabThickness } from '../scales/cosmic/cosmic';
 import { GALAXY_LAYER_IDS } from '../scales/galaxy/galaxy';
 import { GROUP_COLORS } from '../scales/solar/smallBodies';
@@ -158,7 +159,7 @@ function Seg<T extends string>({
   );
 }
 
-const fmt = (n: number) => (n >= 1e4 ? `${(n / 1e4).toFixed(n >= 1e5 ? 0 : 1)} 万` : String(n));
+const fmt = (n: number) => fmtCount(n);
 const count = (drawn: number, all: number) => (drawn >= all * 0.995 ? fmt(all) : `${fmt(drawn)} / ${fmt(all)}`);
 const ex = (v: number) => `×${(2 ** v).toFixed(v < -1.5 ? 2 : 1)}`;
 

@@ -34,6 +34,7 @@ import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/r
 import { type OrbitLine, orbitLine, setOrbitPoints } from '../../engine/render/orbitLine';
 import { trueColor } from '../../engine/render/trueColor';
 import { BODIES, type BodyDef, GM_SUN } from './bodies';
+import { kepler, orbitPoint } from './kepler';
 import { Markers } from './markers';
 import { SmallBodies } from './smallBodies';
 import { setSunMap, sunMaterial } from './sunMaterial';
@@ -97,34 +98,6 @@ interface Body {
   /** rotation pole (frame axes, and J2000 equatorial) */
   pole: Vector3;
   poleEq?: number[];
-}
-
-const kepler = (M: number, e: number) => {
-  let E = e < 0.8 ? M : Math.PI;
-  for (let k = 0; k < 30; k++) {
-    const d = (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
-    E -= d;
-    if (Math.abs(d) < 1e-12) break;
-  }
-  return E;
-};
-
-/** position in the orbital frame -> reference frame (x, y, z), for elements a e i node peri at eccentric anomaly E */
-function orbitPoint(el: number[], E: number, out: number[]) {
-  const [a, e, i, node, peri] = el;
-  const qx = a * (Math.cos(E) - e);
-  const qy = a * Math.sqrt(1 - e * e) * Math.sin(E);
-  const cw = Math.cos(peri * D2R);
-  const sw = Math.sin(peri * D2R);
-  const cn = Math.cos(node * D2R);
-  const sn = Math.sin(node * D2R);
-  const ci = Math.cos(i * D2R);
-  const si = Math.sin(i * D2R);
-  const x1 = cw * qx - sw * qy;
-  const y1 = sw * qx + cw * qy;
-  out[0] = cn * x1 - sn * ci * y1;
-  out[1] = sn * x1 + cn * ci * y1;
-  out[2] = si * y1;
 }
 
 export class SolarModule implements SceneModule {

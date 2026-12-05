@@ -20,6 +20,7 @@ import {
   Vector3,
 } from 'three';
 import { ARM_NAMES, DWARF_NAMES, GC_NAMES, METHOD, PLACE_NAMES, VIEWS } from '../../content/strings/zh/galaxy';
+import { GALAXY_RINGS } from '../../content/strings/zh/units';
 import { Store } from '../../engine/core/store';
 import { D2R, SUN_POSITION, smoothstep } from '../../engine/core/units';
 import { type LayerSpec, type PartManifest, PointDataset } from '../../engine/data/pointCloud';
@@ -548,11 +549,7 @@ export class GalaxyModule implements SceneModule {
         go: () => goTo(e, () => e.toLocal(p), 20),
       });
     }
-    for (const [R, t] of [
-      [8122, '太阳轨道 8.1 kpc'],
-      [16000, '16 kpc'],
-      [30000, '30 kpc'],
-    ] as [number, string][]) {
+    for (const [R, t] of GALAXY_RINGS) {
       L.add({
         text: t,
         kind: 'ring',
@@ -836,6 +833,10 @@ export class GalaxyModule implements SceneModule {
   }
 
   private skyOn = false;
+  /** face size of the sky map in use (0: none), for the ?stats overlay */
+  skyInfo(): number {
+    return this.skyOn ? this.sky.size : 0;
+  }
   /** the sky from the cube map plus the stars seen one by one as points, or every point */
   private showSky(on: boolean) {
     if (on === this.skyOn && !on) return;

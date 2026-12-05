@@ -86,6 +86,11 @@ export class SkyCache {
     this.mesh.visible = false;
   }
 
+  /** face size (texels; 0 when there is no map) */
+  get size(): number {
+    return this.n;
+  }
+
   get ready(): boolean {
     return !!this.rt;
   }

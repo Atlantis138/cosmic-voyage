@@ -27,6 +27,7 @@ import {
   Vector3,
 } from 'three';
 import { CMB_NAME, MW_NAME, VIEWS, ZOA_NAME } from '../../content/strings/zh/cosmic';
+import { COSMIC_RINGS, fmtGyr, zRing } from '../../content/strings/zh/units';
 import { galacticToHelio, radecToHelio, SUN } from '../../engine/core/frames';
 import { Store } from '../../engine/core/store';
 import { D2R, smoothstep } from '../../engine/core/units';
@@ -407,14 +408,8 @@ export class CosmicModule implements SceneModule {
         rule: () => r.op > 0.3 && this.ringGroup.visible,
       });
     };
-    for (const [ly, t] of [
-      [1e6, '100 万光年'],
-      [1e7, '1000 万光年'],
-      [1e8, '1 亿光年'],
-      [1e9, '10 亿光年'],
-    ] as [number, string][])
-      add(ly / PC_LY, t);
-    for (const z of [0.5, 1, 2, 4]) add(this.dOfZ(z), `z = ${z} · 光行 ${fmtGyr(this.tOfD(this.dOfZ(z)))}`, 0x4a3d5e);
+    for (const [ly, t] of COSMIC_RINGS) add(ly / PC_LY, t);
+    for (const z of [0.5, 1, 2, 4]) add(this.dOfZ(z), zRing(z, fmtGyr(this.tOfD(this.dOfZ(z)))), 0x4a3d5e);
   }
 
   private loadIso() {
@@ -898,10 +893,4 @@ export class CosmicModule implements SceneModule {
   get busy(): boolean {
     return this.ds.busy;
   }
-}
-
-export function fmtGyr(t: number): string {
-  if (t < 0.1) return `${(t * 1e5).toFixed(0)} 万年`;
-  if (t < 1) return `${(t * 10).toFixed(t < 0.3 ? 1 : 0).replace(/\.0$/, '')} 亿年`;
-  return `${(t * 10).toFixed(0)} 亿年`;
 }

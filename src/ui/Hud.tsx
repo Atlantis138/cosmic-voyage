@@ -2,16 +2,16 @@
 // caption and tour card, the loading progress, the time bar of the solar system and the touch joystick. The side panel
 // is in Panel.tsx. The components only read the app's stores and call its methods; all state lives in the engine and
 // the scale modules.
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Vector3 } from 'three';
 import { RAIL, SCENE_BY_ID, TOURS } from '../content/scenes';
 import { TIME_RATES, TIME_UI } from '../content/strings/zh/solar';
 import { UI } from '../content/strings/zh/ui';
+import { fmtCount, fmtDist, fmtGyr } from '../content/strings/zh/units';
 import type { Store } from '../engine/core/store';
 import { jdToDate } from '../engine/core/time';
 import { SUN_POSITION } from '../engine/core/units';
-import { fmtDist, PC_LY } from '../scales/common';
-import { fmtGyr } from '../scales/cosmic/cosmic';
+import { PC_LY } from '../scales/common';
 import { type App, SCALE_NAMES, type ScaleId } from './app';
 import Panel, { TABS, type Tab } from './Panel';
 
@@ -113,9 +113,52 @@ export default function Hud({ app, home }: { app: App; home: string }) {
       <Progress app={app} />
       {status.error && <div className="toast err">{UI.loadError(status.error)}</div>}
       <GlLost app={app} />
+      {SHOW_STATS && <Stats app={app} />}
       <TimeBar app={app} />
       <Joystick app={app} />
     </div>
+  );
+}
+
+const SHOW_STATS = typeof location !== 'undefined' && new URLSearchParams(location.search).has('stats');
+
+/** ?stats: what the rendering costs, for checking performance on a device */
+function Stats({ app }: { app: App }) {
+  const [, tick] = useState(0);
+  const last = useRef({ t: performance.now(), f: app.engine.stats.frames, fps: 0 });
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      const l = last.current;
+      l.fps = ((app.engine.stats.frames - l.f) * 1000) / (now - l.t);
+      l.t = now;
+      l.f = app.engine.stats.frames;
+      tick((x) => x + 1);
+    }, 1000);
+    return () => clearInterval(id);
+  }, [app]);
+  const e = app.engine;
+  const S = UI.stats;
+  const mb = [...app.galaxy.datasets, app.cosmic.ds].reduce((a, d) => a + d.bytesDone, 0) / 1e6;
+  const sky = app.galaxy.skyInfo();
+  const rows: [string, string][] = [
+    [S.fps, last.current.fps.toFixed(0)],
+    [S.ms, e.stats.ms.toFixed(1)],
+    [S.points, fmtCount(e.stats.points, 1e6)],
+    [S.calls, String(e.stats.calls)],
+    [S.dpr, e.dpr.toFixed(2)],
+    [S.sky, sky ? String(sky) : S.skyOff],
+    [S.mb, mb.toFixed(1)],
+  ];
+  return (
+    <dl className="stats">
+      {rows.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -126,7 +169,7 @@ function GlLost({ app }: { app: App }) {
   return lost ? <div className="toast err">{UI.glLost}</div> : null;
 }
 
-const fmtN = (n: number) => (n >= 1e4 ? `${(n / 1e4).toFixed(n >= 1e6 ? 0 : 1)} 万` : n ? String(n) : '');
+const fmtN = (n: number) => (n ? fmtCount(n, 1e6) : '');
 
 function Head({ app, home }: { app: App; home: string }) {
   useFrame(app, 500);

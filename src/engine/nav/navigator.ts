@@ -631,6 +631,9 @@ export class Navigator {
       e.dirty();
     }
     this.minR = Math.max(1e-13, Math.min(dT, Number.isFinite(dc) ? 0.1 * dc : 1e-13));
+    // a centre inside a body (the Sun's centre, say: its surface is then "0 away"): stop outside its surface
+    const c = this.slide?.to ?? t;
+    for (const l of e.landmarks()) if (l.r) this.minR = Math.max(this.minR, 1.15 * l.r - l.pos.distanceTo(c));
   }
 
   /** the landmark nearest to a direction from the camera, within `px` pixels of it */

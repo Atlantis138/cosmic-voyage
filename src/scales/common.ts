@@ -36,20 +36,6 @@ export interface NamedView {
   view: ViewSpec;
 }
 
-/** human-readable distance in Chinese units (km, AU, light years) */
-export function fmtDist(pc: number): string {
-  const ly = pc * 3.26156;
-  const au = pc * 206264.806;
-  const f = (v: number) => (v >= 100 ? Math.round(v).toString() : v >= 10 ? v.toFixed(0) : v.toFixed(1).replace(/\.0$/, ''));
-  const km = au * 1.495978707e8;
-  if (km < 1e4) return `${f(km)} 千米`;
-  if (au < 0.1) return `${f(km / 1e4)} 万千米`;
-  if (au < 3000) return `${f(au)} 天文单位`;
-  if (ly < 1e4) return `${f(ly)} 光年`;
-  if (ly < 1e8) return `${f(ly / 1e4)} 万光年`;
-  return `${f(ly / 1e8)} 亿光年`;
-}
-
 /** ly per pc */
 export const PC_LY = 3.26156;
 

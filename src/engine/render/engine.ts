@@ -145,6 +145,8 @@ export class Engine {
   private dynSlow = 0;
   private dynFast = 0;
   private lastRenderT = 0;
+  /** what the last drawn frame cost (the ?stats overlay): frames drawn so far, CPU time, points, draw calls */
+  readonly stats = { frames: 0, ms: 0, points: 0, calls: 0 };
   private prevQ = new Quaternion();
   private prevP = new Vector3();
   private raf = 0;
@@ -164,6 +166,8 @@ export class Engine {
       powerPreference: 'high-performance',
       logarithmicDepthBuffer: true,
     });
+    // counted over the whole frame (scene and post pass), see stats
+    this.renderer.info.autoReset = false;
     this.dpr = Math.min(window.devicePixelRatio || 1, this.isMobile ? 1.75 : 2);
     this.dprFull = this.dpr;
     this.renderer.setPixelRatio(this.dpr);
@@ -499,6 +503,8 @@ export class Engine {
     if (!(this.needs || moving) || this.contextLost) return;
     this.lastRenderT = now;
     this.needs = false;
+    const t0 = performance.now();
+    this.renderer.info.reset();
     // near plane: a fraction of the distance to the nearest surface, so planets close by are depth-sorted correctly
     let ns = Number.POSITIVE_INFINITY;
     for (const m of this.modules) ns = Math.min(ns, m.surfaceDistance?.() ?? Number.POSITIVE_INFINITY);
@@ -525,6 +531,11 @@ export class Engine {
       r.render(this.scene, cam);
     }
     cam.far = FAR;
+    const st = this.stats;
+    st.frames++;
+    st.ms = performance.now() - t0;
+    st.points = r.info.render.points;
+    st.calls = r.info.render.calls;
     this.labels.place(ctx);
     for (const f of this.listeners) f(ctx);
   }

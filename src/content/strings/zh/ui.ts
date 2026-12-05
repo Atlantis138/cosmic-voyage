@@ -26,6 +26,17 @@ export const UI = {
   share: '分享',
   shareTitle: '分享当前视角的网址',
   copied: '已复制',
+  /** ?stats：性能浮层 */
+  stats: {
+    fps: '帧/秒',
+    ms: 'CPU 毫秒/帧',
+    points: '绘制点数',
+    calls: '绘制调用',
+    dpr: '分辨率倍数',
+    sky: '星空贴图',
+    skyOff: '未用',
+    mb: '已下载 MB',
+  },
   copyFailed: '没能复制，请从地址栏复制',
   panel: '面板',
   tabScenes: '场景',
