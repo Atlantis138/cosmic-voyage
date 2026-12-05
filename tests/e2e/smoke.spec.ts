@@ -45,17 +45,24 @@ test('the viewer starts at the Earth and runs the tour', async ({ page }) => {
 
 // the zoom guard (docs/ARCHITECTURE.md D39, D40): zooming in stops short of a surface, and never sinks into empty space
 test('zooming in stops at what is drawn', async ({ page }) => {
+  test.setTimeout(120_000);
   type W = { cv: { engine: { ctx: { s: number }; nav: { scale(): number } }; galaxy: { ready: boolean } } };
   await page.goto('./explore/#earth');
   await page.waitForFunction(() => (window as unknown as W).cv?.galaxy.ready);
   await page.waitForTimeout(2500);
-  const box = page.locator('canvas').first();
-  const zoomIn = async (n: number) => {
-    await box.hover();
-    for (let i = 0; i < n; i++) {
-      await page.mouse.wheel(0, -400);
-      await page.waitForTimeout(30);
-    }
+  // wheel events sent from inside the page, a frame apart (Playwright's mouse.wheel waits for each to be handled,
+  // which software rendering on CI makes slow)
+  const zoomIn = async (n: number, x = 640, y = 360) => {
+    await page.evaluate(
+      async ([n, x, y]) => {
+        const c = document.querySelector('canvas')!;
+        for (let i = 0; i < n; i++) {
+          c.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, clientX: x, clientY: y, bubbles: true, cancelable: true }));
+          await new Promise(requestAnimationFrame);
+        }
+      },
+      [n, x, y],
+    );
     await page.waitForTimeout(1500);
   };
   await zoomIn(40);
@@ -63,10 +70,13 @@ test('zooming in stops at what is drawn', async ({ page }) => {
   const near = await page.evaluate(() => (window as unknown as W).cv.engine.nav.scale());
   expect(near).toBeGreaterThan(2.06e-10);
   // the Kuiper belt view is centred on the Sun: the zoom stops outside it, and does not sink into empty space
+  // (a fresh load: only changing the hash would start a flight there, and a zoom during a flight is not checked)
+  await page.goto('about:blank');
   await page.goto('./explore/#kuiper');
-  await page.waitForTimeout(3000);
-  await page.mouse.move(40, 300);
-  await zoomIn(80);
+  await page.waitForFunction(() => (window as unknown as W).cv?.galaxy.ready);
+  await page.waitForTimeout(2500);
+  await zoomIn(80, 40, 300);
   const s = await page.evaluate(() => (window as unknown as W).cv.engine.ctx.s);
-  expect(s).toBeGreaterThan(1e-9);
+  // outside the Sun (radius 2.25e-8 pc)
+  expect(s).toBeGreaterThan(2.25e-8);
 });
