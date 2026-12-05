@@ -11,6 +11,7 @@
 | [ROADMAP.md](ROADMAP.md) | 目标、内容主线、进度、以后的想法（M7） | 想加新功能时 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 技术选型、坐标系、数据格式与部署；**第 10 节决策记录**说明近期技术决定的原因 | 改代码前，尤其是想“改回去”之前 |
 | [archive/](archive/) | 早期决策 D1–D40、当初的完整开发计划 | 查某个做法的来龙去脉时 |
+| [research/](research/) | 候选数据集的调研报告 | 考虑新数据集时 |
 | [DATA-FORMAT.md](DATA-FORMAT.md) | 数据文件的正式规格 | 改数据管线或读取器时 |
 | [pipeline/README.md](../pipeline/README.md) | 各数据集的下载与构建步骤 | 更新数据时 |
 | [CLAUDE.md](../CLAUDE.md) | 给 AI 会话的约定 | AI 会话自动读取 |
