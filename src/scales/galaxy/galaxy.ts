@@ -24,6 +24,7 @@ import { GALAXY_RINGS } from '../../content/strings/zh/units';
 import { Store } from '../../engine/core/store';
 import { D2R, SUN_POSITION, smoothstep } from '../../engine/core/units';
 import { type LayerSpec, type PartManifest, PointDataset } from '../../engine/data/pointCloud';
+import type { LabelSpec } from '../../engine/labels/labels';
 import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
 import { rampTexture, rawColor } from '../../engine/render/ramps';
 import { SkyCache } from '../../engine/render/skyCache';
@@ -412,20 +413,30 @@ export class GalaxyModule implements SceneModule {
     this.root.add(this.modelGroup);
     const L = this.engine.labels;
     const modelOn = () => this.store.get().model && this.fade > 0.3;
+    // arm names follow the arms, along the stretch fitted to the maser parallaxes
     ARMS.forEach((a, i) => {
-      const b = i === 1 ? 20 : i === 4 ? 22 : Math.min(a.b1, a.bk + 30);
-      const xz = armXZ(a, b);
+      const n = 40;
+      const pts = Array.from({ length: n }, (_, k) => {
+        const xz = armXZ(a, a.b0 + ((a.b1 - a.b0) * k) / (n - 1));
+        return new Vector3(xz[0] * 1000, 0, xz[1] * 1000);
+      });
       L.add({
         text: ARM_NAMES[i],
         kind: 'model',
+        shape: 'line',
+        tier: 3,
         pr: 3,
-        pos: absPos(this.engine, [xz[0] * 1000, 0, xz[1] * 1000]),
+        pos: absPos(this.engine, pts[n >> 1]),
+        path: { n, at: (k, out) => this.engine.toLocal(pts[k], out) },
         rule: (ctx) => modelOn() && ctx.s < 6e4,
       });
     });
     L.add({
       text: PLACE_NAMES.bar,
       kind: 'model',
+      shape: 'area',
+      radius: 2500,
+      tier: 3,
       pr: 3,
       pos: absPos(this.engine, [-3600 * Math.cos(27 * D2R), 0, -3600 * Math.sin(27 * D2R)]),
       rule: (ctx) => modelOn() && ctx.s < 6e4,
@@ -478,6 +489,9 @@ export class GalaxyModule implements SceneModule {
       this.engine.labels.add({
         text: n[0],
         kind: 'neb',
+        shape: 'area',
+        radius: n[4] / 2,
+        tier: 3,
         pr: 5.5,
         pos: absPos(this.engine, p),
         rule: (_ctx, d) => this.nebOn() && (this.dSun() < 600 || d < obj),
@@ -505,34 +519,47 @@ export class GalaxyModule implements SceneModule {
     // ordinary rule, the same in both modes: the view scale or the distance to the label between near and far
     const scaleRule = (near: number, far: number) => (ctx: FrameContext, d: number) =>
       on() && ((ctx.s >= near && ctx.s <= far) || (d > 20 && d <= far));
-    const add = (text: string, abs: number[], kind: string, near: number, far: number, go: number, pr?: number) => {
+    const add = (
+      text: string,
+      abs: number[],
+      kind: string,
+      near: number,
+      far: number,
+      go: number,
+      pr?: number,
+      form: Pick<LabelSpec, 'shape' | 'tier' | 'radius'> = {},
+    ) => {
       const p = new Vector3(abs[0], abs[1], abs[2]);
       L.add({
         text,
         kind,
         pr,
+        ...form,
         pos: absPos(e, p),
         rule: scaleRule(near, far),
         go: go ? () => goTo(e, () => e.toLocal(p), go) : undefined,
       });
     };
-    add(PLACE_NAMES.gc, [0, 0, 0], 'big', 2000, 4e5, 6000, 9);
-    add(PLACE_NAMES.lmc, E.places.lmc, 'big', 8000, 1e6, 22000, 9);
-    add(PLACE_NAMES.smc, E.places.smc, 'big', 8000, 1e6, 14000, 9);
-    add(PLACE_NAMES.sgrStream, [36000, 38000, 6000], '', 40000, 1e6, 0);
+    add(PLACE_NAMES.gc, [0, 0, 0], 'big', 2000, 4e5, 6000, 9, { tier: 2 });
+    // the Magellanic Clouds and the stream are extended: named across them, as a point once small on screen
+    add(PLACE_NAMES.lmc, E.places.lmc, 'big', 8000, 1e6, 22000, 9, { shape: 'area', tier: 2, radius: 4500 });
+    add(PLACE_NAMES.smc, E.places.smc, 'big', 8000, 1e6, 14000, 9, { shape: 'area', tier: 2, radius: 2500 });
+    add(PLACE_NAMES.sgrStream, [36000, 38000, 6000], 'place', 40000, 1e6, 0, 4, { shape: 'area', radius: 15000 });
     for (const d of E.dwarfs)
-      if (DWARF_NAMES[d[0]] && d[4] >= 50) add(DWARF_NAMES[d[0]], [d[1], d[2], d[3]], '', 30000, 1e6, 6000);
-    add(PLACE_NAMES.orion, E.places.orion, '', 0, 9000, 600);
-    add(PLACE_NAMES.carina, E.places.carina, '', 0, 14000, 800);
-    add(PLACE_NAMES.cygnus, E.places.cygnus, '', 0, 14000, 800);
-    add(PLACE_NAMES.scocen, E.places.scocen, '', 0, 4000, 300);
+      if (DWARF_NAMES[d[0]] && d[4] >= 50) add(DWARF_NAMES[d[0]], [d[1], d[2], d[3]], 'gal', 30000, 1e6, 6000);
+    // OB associations and star-forming complexes, a few hundred light years across
+    const assoc = { shape: 'area', tier: 3, radius: 100 } as const;
+    add(PLACE_NAMES.orion, E.places.orion, 'place', 0, 9000, 600, undefined, assoc);
+    add(PLACE_NAMES.carina, E.places.carina, 'place', 0, 14000, 800, undefined, assoc);
+    add(PLACE_NAMES.cygnus, E.places.cygnus, 'place', 0, 14000, 800, undefined, { ...assoc, radius: 150 });
+    add(PLACE_NAMES.scocen, E.places.scocen, 'place', 0, 4000, 300, undefined, assoc);
     for (const g of E.gc_catalogue)
       if (GC_NAMES[g[0]]) {
         const p = new Vector3(g[1], g[2], g[3]);
         // only with the cluster members shown
         L.add({
           text: GC_NAMES[g[0]],
-          kind: '',
+          kind: 'gc',
           pos: absPos(e, p),
           rule: (ctx, d) => this.store.get().layers.gc !== false && scaleRule(3000, 75000)(ctx, d),
           go: () => goTo(e, () => e.toLocal(p), 250),
@@ -550,11 +577,20 @@ export class GalaxyModule implements SceneModule {
       });
     }
     for (const [R, t] of GALAXY_RINGS) {
+      // the name runs along the ring (closed: the first point again at the end)
+      const n = 97;
+      const pts = Array.from({ length: n }, (_, k) => {
+        const a = (k / (n - 1)) * 2 * Math.PI;
+        return new Vector3(-R * Math.cos(a), 0, R * Math.sin(a));
+      });
       L.add({
         text: t,
         kind: 'ring',
+        shape: 'line',
+        tier: 4,
         pr: 2,
         pos: absPos(e, [-R * Math.cos(0.5), 0, R * Math.sin(0.5)]),
+        path: { n, at: (k, out) => e.toLocal(pts[k], out) },
         rule: (ctx) => on() && this.store.get().rings && this.ringOpacity(ctx.s) > 0.3,
       });
     }

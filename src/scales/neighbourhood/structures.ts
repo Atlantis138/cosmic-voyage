@@ -1,21 +1,8 @@
-// Illustrative structures around the Sun: the heliosphere, the (hypothetical) Oort cloud and the course of the
-// Radcliffe Wave, plus the names of the nearby star-forming clouds. The shells are sketches after the literature, drawn
-// as faint glowing outlines (never as points, which would look like measured objects). The Local Bubble is drawn from
-// data instead (localBubble.ts).
-import {
-  AdditiveBlending,
-  BufferGeometry,
-  CatmullRomCurve3,
-  Color,
-  DoubleSide,
-  Group,
-  Line,
-  LineDashedMaterial,
-  Mesh,
-  ShaderMaterial,
-  SphereGeometry,
-  Vector3,
-} from 'three';
+// Illustrative structures around the Sun: the heliosphere and the (hypothetical) Oort cloud, plus the names of the
+// nearby star-forming clouds. The shells are sketches after the literature, drawn as faint glowing outlines (never as
+// points, which would look like measured objects). The Local Bubble and the Radcliffe Wave are drawn from data instead
+// (localBubble.ts, radcliffeWave.ts).
+import { AdditiveBlending, Color, DoubleSide, Group, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
 import { CRADLES, GROUPS, STRUCT_NAMES } from '../../content/strings/zh/neighbourhood';
 import { eclipticToFrameQuaternion, galacticToHelio } from '../../engine/core/frames';
 import { AU, smoothstep } from '../../engine/core/units';
@@ -88,8 +75,6 @@ function blob(r: [number, number, number], ripple: number, seed: number): Sphere
 export class Structures {
   readonly root = new Group();
   private shells: Shell[] = [];
-  private wave: Line;
-  private waveMat: LineDashedMaterial;
   private on = true;
   private cam = new Vector3();
 
@@ -131,39 +116,25 @@ export class Structures {
     // flattened towards the ecliptic (the geometry's z is the ecliptic pole)
     this.shells[this.shells.length - 1].mesh.quaternion.copy(eclipticToFrameQuaternion());
     add([100000, 100000, 100000], 0.03, 2, AU, '#d8c69a', [0.02, 0.1, 1.6, 4], 0.12);
-    // the Radcliffe Wave: through the clouds it links, from Canis Major to Cygnus X
-    const pts = [
-      [224, -2, 1150],
-      [209, -19, 420],
-      [172, -15, 140],
-      [159, -20, 295],
-      [110, 15, 350],
-      [85, -1, 795],
-      [80, 1, 1400],
-    ].map(([l, b, d]) => galacticToHelio(l, b, d));
-    const curve = new CatmullRomCurve3(pts, false, 'centripetal');
-    this.waveMat = new LineDashedMaterial({
-      color: 0x9fd8ff,
-      dashSize: 30,
-      gapSize: 20,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-    this.wave = new Line(new BufferGeometry().setFromPoints(curve.getPoints(120)), this.waveMat);
-    this.wave.computeLineDistances();
-    this.wave.frustumCulled = false;
-    this.root.add(this.wave);
     // labels
     const L = engine.labels;
-    const lab = (text: string, v: Vector3, show: (s: number) => boolean, pr = 4) =>
-      L.add({ text, kind: 'illus', pr, pos: sunAt(v), rule: (ctx) => on() && this.on && show(ctx.s) });
-    const nose = up.clone();
-    lab(STRUCT_NAMES.helio, nose.clone().multiplyScalar(122 * AU), (s) => s > H[1] && s < H[2]);
-    lab(STRUCT_NAMES.shock, nose.clone().multiplyScalar(90 * AU), (s) => s > H[1] && s < 600 * AU, 3);
-    lab(STRUCT_NAMES.hills, new Vector3(20000 * AU, 0, 0), (s) => s > 3000 * AU && s < 0.3);
-    lab(STRUCT_NAMES.oort, new Vector3(0, 0.49, 0), (s) => s > 0.1 && s < 2.5);
-    lab(STRUCT_NAMES.wave, curve.getPoint(0.72), (s) => s > 400 && s < 2e4);
+    // the shells are areas around the Sun: named above it (the Sun's own name is at the centre), sized with the shell
+    const lab = (text: string, radius: number, show: (s: number) => boolean, tier: 1 | 2 = 1) =>
+      L.add({
+        text,
+        kind: 'illus',
+        shape: 'area',
+        at: 'top',
+        radius,
+        tier,
+        pos: sunAt(new Vector3()),
+        rule: (ctx) => on() && this.on && show(ctx.s),
+      });
+    lab(STRUCT_NAMES.helio, 140 * AU, (s) => s > H[1] && s < H[2]);
+    lab(STRUCT_NAMES.shock, 90 * AU, (s) => s > H[1] && s < 600 * AU, 2);
+    lab(STRUCT_NAMES.hills, 20000 * AU, (s) => s > 3000 * AU && s < 0.3);
+    lab(STRUCT_NAMES.oort, 100000 * AU, (s) => s > 0.1 && s < 2.5);
+    // moving groups and clusters: points; the molecular clouds: areas some tens of parsecs across
     for (const [name, l, b, d] of GROUPS)
       L.add({
         text: name,
@@ -176,6 +147,8 @@ export class Structures {
       L.add({
         text: name,
         kind: 'cl',
+        shape: 'area',
+        radius: 20,
         pr: 5,
         pos: sunAt(galacticToHelio(l, b, d)),
         rule: (ctx) => on() && ctx.s > 60 && ctx.s < 6000,
@@ -201,9 +174,6 @@ export class Structures {
       sh.mat.uniforms.uOp.value = o;
       sh.mesh.visible = o > 0.003;
     }
-    const w = this.on ? 0.7 * smoothstep(200, 600, s) * (1 - smoothstep(1.5e4, 4e4, s)) : 0;
-    this.waveMat.opacity = w;
-    this.wave.visible = w > 0.01;
     return false;
   }
 }

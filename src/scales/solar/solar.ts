@@ -256,6 +256,7 @@ export class SolarModule implements SceneModule {
       e.labels.add({
         text: d.name,
         kind: kind === 'star' || kind === 'planet' ? 'body' : 'minor',
+        tier: kind === 'star' || kind === 'planet' ? 2 : kind === 'small' ? 4 : 3,
         pr,
         pos: (out) => this.posOf(d.id, out),
         rule: (ctx, dist) => {

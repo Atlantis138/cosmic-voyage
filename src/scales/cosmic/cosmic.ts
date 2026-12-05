@@ -32,6 +32,7 @@ import { galacticToHelio, radecToHelio, SUN } from '../../engine/core/frames';
 import { Store } from '../../engine/core/store';
 import { D2R, smoothstep } from '../../engine/core/units';
 import { type LayerSpec, PointDataset } from '../../engine/data/pointCloud';
+import type { LabelSpec } from '../../engine/labels/labels';
 import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
 import { rampTexture, rawColor } from '../../engine/render/ramps';
 import { type BrightnessState, eyeWeight, limitingMag } from '../brightness';
@@ -400,11 +401,18 @@ export class CosmicModule implements SceneModule {
       const r = { line, R, op: 0 };
       this.rings.push(r);
       const p = new Vector3(-R * Math.cos(0.55), 0, R * Math.sin(0.55));
+      const ring = pts.filter((_, i) => i % 4 === 0);
       this.engine.labels.add({
         text,
         kind: 'ring',
+        shape: 'line',
+        tier: 4,
         pr: 2,
         pos: (out) => this.engine.toLocal(out.copy(p).applyQuaternion(this.ringGroup.quaternion), out),
+        path: {
+          n: ring.length,
+          at: (i, out) => this.engine.toLocal(out.copy(ring[i]).applyQuaternion(this.ringGroup.quaternion), out),
+        },
         rule: () => r.op > 0.3 && this.ringGroup.visible,
       });
     };
@@ -545,18 +553,33 @@ export class CosmicModule implements SceneModule {
     e.labels.add({
       text: MW_NAME,
       kind: 'mw',
+      shape: 'area',
+      tier: 1,
+      radius: 15000,
       pr: 10,
       pos: absPos(e, [0, 0, 0]),
       rule: (ctx) => ctx.s >= 2.5e5 && ctx.s <= 6e7,
       go: () => goTo(e, () => e.toLocal(new Vector3()), 1.2e5),
     });
     const PR: Record<string, number> = { huge: 9, big: 8, gal: 6, sc: 6.5, cl: 5.5, grp: 5, void: 5.2 };
+    // how each class is named: clusters and galaxies as points, superclusters, voids and groups across their extent
+    // (typical radii, pc; set as points while small on screen)
+    const FORM: Record<string, Pick<LabelSpec, 'shape' | 'tier' | 'radius'>> = {
+      huge: { shape: 'area', tier: 1, radius: 80 * MPC },
+      sc: { shape: 'area', tier: 2, radius: 25 * MPC },
+      void: { shape: 'area', tier: 2, radius: 20 * MPC },
+      grp: { shape: 'area', tier: 3, radius: 1 * MPC },
+      big: { tier: 2 },
+      cl: { tier: 3 },
+      gal: { tier: 3 },
+    };
     for (const l of this.ex.labels) {
       const p = new Vector3(l[1], l[2], l[3]);
       const [go, near, far, cls] = [l[4], l[5], l[6], l[7]];
       e.labels.add({
         text: l[0],
         kind: cls,
+        ...FORM[cls],
         pr: PR[cls] || 4,
         pos: absPos(e, p),
         rule: (ctx, d) =>
@@ -568,11 +591,21 @@ export class CosmicModule implements SceneModule {
     }
     this.landmarkAbs.push(new Vector3());
     const cmbP = galacticToHelio(300, 35, this.ex.cmb.r * 0.999).add(SUN);
-    e.labels.add({ text: CMB_NAME, kind: 'cmb', pr: 8, pos: absPos(e, cmbP), rule: (ctx) => st().cmb && ctx.s > 9e9 });
+    e.labels.add({
+      text: CMB_NAME,
+      kind: 'cmb',
+      shape: 'sky',
+      tier: 1,
+      pr: 8,
+      pos: absPos(e, cmbP),
+      rule: (ctx) => st().cmb && ctx.s > 9e9,
+    });
     const zoaP = galacticToHelio(250, 0, 160 * MPC).add(SUN);
     e.labels.add({
       text: ZOA_NAME,
       kind: 'zoa',
+      shape: 'sky',
+      tier: 2,
       pr: 5,
       pos: absPos(e, zoaP),
       rule: (ctx) => st().zoa && ctx.s > 6e7 && ctx.s < 1.2e9,

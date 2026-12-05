@@ -119,6 +119,23 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
 | 6 | uint8 | 泡壁强度码，0–255 线性对应 `wall.min`–`wall.max` |
 | 7 | uint8 | 泡壁厚度（pc，最多 255），读取器目前不用 |
 
+## `cosmic-voyage/curve@1`：一条曲线
+
+用于拉德克利夫波。只有一份 `manifest.json`，点列直接写在里面：
+
+```jsonc
+{
+  "schema": "cosmic-voyage/curve@1",
+  "frame": "sun-relative",          // 相对太阳的位置，三维引擎轴向（同 sky.json）
+  "unit": "pc",
+  "id": "radcliffe-wave",
+  "kind": "derived",
+  "columns": ["x", "y", "z", "vz_kms"],   // 位置（pc）之后可以带每点的附加量，读取器只依赖前三列
+  "points": [[x, y, z, vz], ...],          // 沿曲线的顺序
+  "meta": { ... }
+}
+```
+
 ## 附表
 
 - 太阳邻域的 `sky.json`：星座连线 `constellations[{id, name, lines: [[x1,y1,z1,x2,y2,z2], ...], label: [x,y,z]}]`（相对太阳，pc）与亮星 `stars[[name, x, y, z, mag], ...]`。

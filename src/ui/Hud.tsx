@@ -77,7 +77,7 @@ function firstPanel(): Tab | null {
 function useReserved(app: App) {
   useEffect(() => {
     let last = '';
-    const sel = '.head h1, .head .sub, .head .back, .navbar, .rail, .scalebar, .caption, .panel, .timebar, .toast';
+    const sel = '.head h1, .head .sub, .head .back, .navbar, .rail, .scalebar, .caption, .panel, .timebar, .toast, .joy';
     const t = window.setInterval(() => {
       const out: number[][] = [];
       for (const el of document.querySelectorAll<HTMLElement>(sel)) {

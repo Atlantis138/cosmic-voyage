@@ -114,14 +114,18 @@ export class LocalBubble {
     this.parent.add(this.mesh);
     this.grid = m.grid;
     this.radius = radius;
-    // named where the wall crosses the north Galactic pole (the last vertex), above the Sun
-    const at = new Vector3(0, radius[n - 1], 0);
+    // an area around the Sun: named above it, sized with the wall's typical distance
     this.engine.labels.add({
       text: STRUCT_NAMES.bubble,
       kind: 'shell',
-      pr: 4,
-      pos: this.sunAt(at),
-      rule: (ctx) => this.on && ctx.s > 800 && ctx.s < 3000,
+      shape: 'area',
+      at: 'top',
+      tier: 1,
+      radius: 170,
+      pr: 8,
+      pos: this.sunAt(new Vector3()),
+      // wide: the label fades by its size on screen (an area)
+      rule: (ctx) => this.on && ctx.s > 300 && ctx.s < 1e4,
     });
     this.engine.dirty();
   }

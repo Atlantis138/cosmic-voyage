@@ -43,7 +43,7 @@ export const LOCAL_SCENES: Scene[] = [
   {
     id: 'bubble',
     chapter: 'local',
-    bubble: true,
+    derived: true,
     extra: ['ocy'],
     focus: ['ocy', 'ob'],
     title: '本地泡',
@@ -55,10 +55,10 @@ export const LOCAL_SCENES: Scene[] = [
     id: 'wave',
     chapter: 'local',
     layers: ['ocy', 'ob'],
-    illus: true,
+    derived: true,
     title: '恒星摇篮：拉德克利夫波',
     text: '大犬座、猎户座、金牛座、英仙座、仙王座、天鹅座这些恒星摇篮并非随意散布，而是连成一道长约 9000 光年、上下起伏的“波”，这就是 2020 年发现的拉德克利夫波。刚诞生不久的年轻星团和大质量星还留在分子云旁，勾出了它的形状。',
-    legend: '只显示年轻疏散星团（不到 4000 万岁）与 O、B 型星；虚线是波的示意走向。',
+    legend: '只显示年轻疏散星团（不到 4000 万岁）与 O、B 型星；淡蓝色曲线是按分子云与年轻星团拟合的波形。',
     more: '在天球上看，这些分子云散在全天各处，19 世纪起被归为一圈倾斜的“古德带”。直到 Gaia 测出了距离，Alves 等人画出三维尘埃图，才看出它们其实连成一线。',
   },
 ];

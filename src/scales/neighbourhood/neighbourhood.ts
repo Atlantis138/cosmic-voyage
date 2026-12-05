@@ -13,6 +13,7 @@ import { smoothstep } from '../../engine/core/units';
 import type { Engine, FrameContext, SceneModule } from '../../engine/render/engine';
 import { goTo } from '../common';
 import { LocalBubble } from './localBubble';
+import { RadcliffeWave } from './radcliffeWave';
 import { Structures } from './structures';
 
 interface Sky {
@@ -23,15 +24,15 @@ interface Sky {
 export interface NeighbourhoodState {
   lines: boolean;
   names: boolean;
-  /** the illustrative structures (heliosphere, Oort cloud, Radcliffe Wave) */
+  /** the illustrative structures (heliosphere, Oort cloud) */
   illus: boolean;
-  /** the Local Bubble's surface from the 3D dust map (derived) */
-  bubble: boolean;
+  /** the structures derived from data: the Local Bubble's wall, the Radcliffe Wave */
+  derived: boolean;
 }
 
 export class NeighbourhoodModule implements SceneModule {
   readonly id = 'neighbourhood';
-  readonly store = new Store<NeighbourhoodState>({ lines: true, names: true, illus: true, bubble: true });
+  readonly store = new Store<NeighbourhoodState>({ lines: true, names: true, illus: true, derived: true });
   readonly root = new Group();
   // faint grey-blue figures, thinner and dimmer than the orbits (after Solar-System-Explorer)
   private mat = new LineMaterial({
@@ -48,13 +49,15 @@ export class NeighbourhoodModule implements SceneModule {
   private tmp = new Vector3();
   readonly structures: Structures;
   readonly bubble: LocalBubble;
+  readonly wave: RadcliffeWave;
   ready = false;
 
   constructor(
     readonly engine: Engine,
     readonly url: string,
-    /** the `local-bubble` dataset ('' when it is not published) */
+    /** the `local-bubble` and `radcliffe-wave` datasets ('' when not published) */
     readonly bubbleUrl = '',
+    readonly waveUrl = '',
   ) {
     engine.scene.add(this.root);
     const at = new Vector3();
@@ -64,17 +67,21 @@ export class NeighbourhoodModule implements SceneModule {
       () => true,
     );
     this.root.add(this.structures.root);
-    this.bubble = new LocalBubble(engine, this.root, (v) => (out) => engine.anchorLocal('sun', out).add(v));
+    const sunAt = (v: Vector3) => (out: Vector3) => engine.anchorLocal('sun', out).add(v);
+    this.bubble = new LocalBubble(engine, this.root, sunAt);
+    this.wave = new RadcliffeWave(engine, this.root, sunAt);
     this.store.subscribe(() => {
       this.structures.setOn(this.store.get().illus);
-      this.bubble.setOn(this.store.get().bubble);
+      this.bubble.setOn(this.store.get().derived);
+      this.wave.setOn(this.store.get().derived);
       engine.dirty();
     });
   }
 
   async load() {
-    // the bubble is independent of the sky: a failure of one leaves the other
+    // the structures are independent of the sky: a failure of one leaves the others
     if (this.bubbleUrl) this.bubble.load(this.bubbleUrl).catch((err) => console.warn(err));
+    if (this.waveUrl) this.wave.load(this.waveUrl).catch((err) => console.warn(err));
     if (!this.url) return;
     const r = await fetch(`${this.url}sky.json`);
     if (!r.ok) throw new Error(`sky.json ${r.status}`);
@@ -92,6 +99,9 @@ export class NeighbourhoodModule implements SceneModule {
       e.labels.add({
         text: CONSTELLATIONS[c.id] || c.name,
         kind: 'cons',
+        // a region of the sky: spaced out, no marker
+        shape: 'sky',
+        tier: 3,
         pr: 3.5,
         pos: sunAt(c.label),
         rule: () => this.store.get().lines && this.store.get().names && this.sky > 0.3 && this.dSun < 6,
@@ -120,6 +130,7 @@ export class NeighbourhoodModule implements SceneModule {
       e.labels.add({
         text: s[0],
         kind: 'star',
+        tier: s[4] < 1 ? 2 : 3,
         pr: 8.2 - 0.5 * s[4],
         pos: sunAt(v),
         // seen from (near) the Sun as a sky; out among the stars, those within a few view distances (the label layer
@@ -158,6 +169,7 @@ export class NeighbourhoodModule implements SceneModule {
     if (this.lines) this.lines.visible = o > 0.005;
     this.structures.update(ctx);
     this.bubble.update(ctx);
+    this.wave.update(ctx);
     return false;
   }
 }
