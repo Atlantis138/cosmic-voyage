@@ -25,7 +25,7 @@ import { type Anchor, AnchorTree } from '../core/anchors';
 import { SimClock } from '../core/time';
 import { SUN_POSITION } from '../core/units';
 import { LabelLayer } from '../labels/labels';
-import { Navigator } from '../nav/navigator';
+import { Navigator, reducedMotion } from '../nav/navigator';
 
 /**
  * A perspective camera whose projection is multiplied by k = min(1 / near, K_MAX). Clip-space w is then the depth in
@@ -264,7 +264,7 @@ export class Engine {
    * brightness mode) then reads as a cut, not as a jump. Without the post pass, `apply` runs at once.
    */
   dip(apply: () => void) {
-    if (!this.post) {
+    if (!this.post || reducedMotion()) {
       apply();
       return;
     }

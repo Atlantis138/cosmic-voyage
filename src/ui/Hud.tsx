@@ -47,20 +47,69 @@ export function scaleOf(s: number): ScaleId {
 }
 
 const wide = () => innerWidth >= 900 && !matchMedia('(pointer:coarse)').matches;
+const narrow = () => innerWidth <= 760;
+
+/** localStorage, which may be missing or refuse (private browsing) */
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function store(key: string, v: string) {
+  try {
+    localStorage.setItem(key, v);
+  } catch {
+    // not kept
+  }
+}
+
+/** the panel opens by itself on wide screens at the first visit only; afterwards it stays as the reader leaves it */
+function firstPanel(): Tab | null {
+  if (!wide() || stored('cv-panel-seen')) return null;
+  store('cv-panel-seen', '1');
+  return 'scenes';
+}
+
+/** The parts of the interface the scene labels must keep clear of (their screen boxes, refreshed a few times a
+ * second: they move when the panel opens or the caption grows). */
+function useReserved(app: App) {
+  useEffect(() => {
+    let last = '';
+    const sel = '.head h1, .head .sub, .head .back, .navbar, .rail, .scalebar, .caption, .panel, .timebar, .toast';
+    const t = window.setInterval(() => {
+      const out: number[][] = [];
+      for (const el of document.querySelectorAll<HTMLElement>(sel)) {
+        const r = el.getBoundingClientRect();
+        if (r.width && r.height) out.push([r.left - 4, r.top - 4, r.right + 4, r.bottom + 4]);
+      }
+      const key = out.map((r) => r.map(Math.round).join()).join('|');
+      if (key !== last) {
+        last = key;
+        app.engine.labels.reserved = out;
+        app.engine.dirty();
+      }
+    }, 300);
+    return () => clearInterval(t);
+  }, [app]);
+}
 
 export default function Hud({ app, home }: { app: App; home: string }) {
   const status = useStore(app.status);
-  // the panel's tab, or null when closed (open on wide screens from the start)
-  const [tab, setTab] = useState<Tab | null>(() => (wide() ? 'scenes' : null));
+  // the panel's tab, or null when closed
+  const [tab, setTab] = useState<Tab | null>(firstPanel);
   const panel = tab !== null;
+  useReserved(app);
+  // (keyboard order: the controls and the panel first, then the caption, the scale rail last)
   return (
     <div className={`hud${panel ? ' with-panel' : ''}`}>
       <Head app={app} home={home} />
       <NavBar app={app} tab={tab} setTab={(t) => setTab(t === tab ? null : t)} />
+      {tab && <Panel app={app} tab={tab} setTab={setTab} onClose={() => setTab(null)} home={home} />}
+      <Caption app={app} />
       <Rail app={app} />
       <ScaleBar app={app} />
-      <Caption app={app} />
-      {tab && <Panel app={app} tab={tab} setTab={setTab} onClose={() => setTab(null)} home={home} />}
       <Progress app={app} />
       {status.error && <div className="toast err">{UI.loadError(status.error)}</div>}
       <GlLost app={app} />
@@ -103,12 +152,29 @@ function Head({ app, home }: { app: App; home: string }) {
 
 function NavBar({ app, tab, setTab }: { app: App; tab: Tab | null; setTab: (t: Tab) => void }) {
   const nav = useNav(app);
-  const [done, setDone] = useState(false);
-  const share = () =>
-    navigator.clipboard?.writeText(location.href).then(() => {
-      setDone(true);
-      setTimeout(() => setDone(false), 1500);
-    });
+  const [done, setDone] = useState('');
+  const flash = (msg: string) => {
+    setDone(msg);
+    setTimeout(() => setDone(''), 2000);
+  };
+  // the system's share sheet where there is one (phones), else copy the address
+  const share = async () => {
+    const url = location.href;
+    if (navigator.share && matchMedia('(pointer:coarse)').matches) {
+      try {
+        await navigator.share({ title: document.title, url });
+        return;
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      flash(UI.copied);
+    } catch {
+      flash(UI.copyFailed);
+    }
+  };
   return (
     <div className="navbar">
       <div className="seg pill">
@@ -143,7 +209,7 @@ function NavBar({ app, tab, setTab }: { app: App; tab: Tab | null; setTab: (t: T
         </div>
       )}
       <button type="button" className="pillbtn" title={UI.shareTitle} onClick={share}>
-        {done ? UI.copied : UI.share}
+        {done || UI.share}
       </button>
       {/* the panel's three entries, while it is closed (open, its own tabs take over) */}
       {!tab && (
@@ -245,26 +311,33 @@ function ScaleBar({ app }: { app: App }) {
 function Caption({ app }: { app: App }) {
   const cap = useStore(app.caption);
   const cs = useStore(app.cosmic.store);
-  const [min, setMin] = useState(false);
+  // Wide screens: a new caption reopens the card. Phones: the card is one line (title and tour buttons) unless the
+  // reader opened it, and stays as the reader left it, so the picture is not covered at every stop.
+  const [min, setMin] = useState(() => narrow() && stored('cv-caption-open') !== '1');
   useEffect(() => {
-    // a new caption reopens the card
-    if (cap.title) setMin(false);
+    if (cap.title && !narrow()) setMin(false);
   }, [cap.title]);
+  const toggle = () => {
+    if (narrow()) store('cv-caption-open', min ? '1' : '0');
+    setMin(!min);
+  };
   if (!cap.title) return null;
   const t = cap.tour;
   return (
     <section className={`caption${min ? ' min' : ''}`} aria-live="polite">
-      <button
-        type="button"
-        className="capmin"
-        aria-label={min ? UI.expand : UI.minimize}
-        aria-expanded={!min}
-        onClick={() => setMin(!min)}
-      >
+      <button type="button" className="capmin" aria-label={min ? UI.expand : UI.minimize} aria-expanded={!min} onClick={toggle}>
         {min ? '+' : '–'}
       </button>
       {cap.kicker && <div className="kicker">{cap.kicker}</div>}
-      <h2>{cap.title}</h2>
+      {min ? (
+        <h2>
+          <button type="button" className="captitle" onClick={toggle} aria-label={`${cap.title}：${UI.expand}`}>
+            {cap.title}
+          </button>
+        </h2>
+      ) : (
+        <h2>{cap.title}</h2>
+      )}
       {cap.hint && <p className="capHint">{cap.hint}</p>}
       <p>{cap.text}</p>
       {cap.more && (

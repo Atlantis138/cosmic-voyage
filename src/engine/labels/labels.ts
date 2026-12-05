@@ -114,6 +114,9 @@ export class LabelLayer {
     return l;
   }
 
+  /** screen boxes [x0, y0, x1, y1] (CSS pixels) taken by the interface: labels are not placed over them */
+  reserved: number[][] = [];
+
   /** solid bodies that hide the labels behind them: (label position, its distance) -> hidden */
   readonly occluders: ((p: Vector3, d: number) => boolean)[] = [];
 
@@ -155,7 +158,8 @@ export class LabelLayer {
       cand.push(l);
     }
     cand.sort((a, b) => b.sc - a.sc);
-    const boxes: number[][] = [];
+    const boxes: number[][] = [...this.reserved];
+    const nRes = boxes.length;
     const per: Record<string, number> = {};
     for (const c of cand) {
       const k = c.kind || '';
@@ -168,7 +172,7 @@ export class LabelLayer {
       const x1 = c.sx + c.wpx + 6;
       const y0 = c.sy - 11;
       const y1 = c.sy + 11;
-      let hit = boxes.length >= this.max;
+      let hit = boxes.length - nRes >= this.max;
       for (let j = 0; !hit && j < boxes.length; j++) {
         const q = boxes[j];
         hit = x0 < q[2] && x1 > q[0] && y0 < q[3] && y1 > q[1];

@@ -14,6 +14,9 @@ import type { Engine } from '../render/engine';
 
 export type NavMode = 'orbit' | 'fly';
 
+/** the reader asked the system for less motion: views are reached at once instead of by a flight */
+export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 const qP = new Quaternion();
 const vR = new Vector3();
 const vO = new Vector3();
@@ -361,6 +364,7 @@ export class Navigator {
   /** go to a view: the anchor-relative target and camera offset are converted to render space */
   goView(v: ViewSpec, instant = false, onEnd?: () => void) {
     const e = this.engine;
+    instant ||= reducedMotion();
     e.follow = v.follow ? v.anchor : null;
     const up1 = v.up ? new Vector3(...v.up).normalize() : Y.clone();
     const off = new Vector3(...v.cam);

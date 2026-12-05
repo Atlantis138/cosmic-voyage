@@ -327,7 +327,8 @@ export class PointDataset {
   private indexSoon() {
     clearTimeout(this.indexTimer);
     this.indexTimer = window.setTimeout(() => {
-      const idle = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 16));
+      const idle = (f: () => void) =>
+        'requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 16);
       const next = () => {
         const P = this.parts.find((x) => x.stale && x.chunks.some(Boolean));
         if (!P) return;
