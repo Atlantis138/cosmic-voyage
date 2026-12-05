@@ -7,16 +7,17 @@
 // Flights: the zoom is interpolated in log-distance; when the destination is far compared with both the start and end
 // distances, the path first rises (zooms out) and comes down again; the centre moves at a constant screen speed, which
 // means most of its travel happens while the view is wide (the idea of van Wijk & Nuij 2003).
-import { Quaternion, Spherical, Vector3 } from 'three';
+import { MOUSE, Quaternion, Spherical, TOUCH, Vector3 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { D2R, smoothstep } from '../core/units';
-import type { Engine } from '../render/engine';
+import type { BodyHit, Engine } from '../render/engine';
 
 // Three's declarations omit the internal hooks called by its wheel, mouse and touch handlers.
 declare module 'three/examples/jsm/controls/OrbitControls.js' {
   interface OrbitControls {
     _dollyIn(scale: number): void;
     _dollyOut(scale: number): void;
+    _handleTouchMoveDollyRotate(event: PointerEvent): void;
   }
 }
 
@@ -40,14 +41,38 @@ class FreeOrbit extends OrbitControls {
   /** adjust the actual radius multiplier before OrbitControls applies it */
   onDolly: (factor: number) => number = (factor) => factor;
   private pitchV = 0;
+  private touchMove = false;
+  private pinchScale = 1;
 
   override _dollyIn(scale: number) {
     super._dollyIn(this.onDolly(scale));
   }
 
   override _dollyOut(scale: number) {
+    if (this.touchMove) {
+      if (scale > 0 && Number.isFinite(scale)) this.pinchScale *= scale;
+      return;
+    }
     // Three divides by this value. Pinching can call this hook in either direction.
     super._dollyOut(1 / this.onDolly(1 / scale));
+  }
+
+  override _handleTouchMoveDollyRotate(event: PointerEvent) {
+    this.touchMove = true;
+    super._handleTouchMoveDollyRotate(event);
+    this.touchMove = false;
+  }
+
+  takePinchScale(): number {
+    const scale = this.pinchScale;
+    this.pinchScale = 1;
+    return scale;
+  }
+
+  applyPinch() {
+    // Both touch points arrive as separate events. Apply their net scale before clamping the radius.
+    const scale = this.takePinchScale();
+    if (Math.abs(scale - 1) > 1e-12) this._dollyOut(scale);
   }
 
   // replaces OrbitControls' own (which changes the clamped polar angle); called by its mouse, touch and keys handlers
@@ -91,6 +116,8 @@ export interface ViewSpec {
   fly?: boolean;
   /** keep riding along with the anchor afterwards (planets) */
   follow?: boolean;
+  /** allow portrait framing to pull the camera back (defaults to true) */
+  fit?: boolean;
   /** up direction of the orbit controls (defaults to the north Galactic pole) */
   up?: [number, number, number];
 }
@@ -160,6 +187,8 @@ export class Navigator {
   /** the view scale while flying: carried over from orbiting, so switching changes nothing on screen; while moving it
    * eases (by the distance flown) towards twice the distance to the nearest landmark */
   private flyS = 1;
+  private orbitReady = false;
+  private orbitReturn: { anchor: string; offset: Vector3; follow: string | null } | null = null;
   private drag: {
     p: Record<number, { x: number; y: number }>;
     n: number;
@@ -182,7 +211,6 @@ export class Navigator {
   private up = new Vector3(0, 1, 0);
   private kbSph = new Spherical();
   private kbOff = new Vector3();
-  private kbV = new Vector3();
   private onTweenEnd: (() => void) | null = null;
 
   constructor(readonly engine: Engine) {
@@ -196,7 +224,9 @@ export class Navigator {
     c.zoomSpeed = 1.15;
     c.minDistance = 1e-13;
     c.maxDistance = 6e10;
-    c.screenSpacePanning = true;
+    c.enablePan = false;
+    c.mouseButtons.RIGHT = MOUSE.ROTATE;
+    c.touches.TWO = TOUCH.DOLLY_ROTATE;
     c.addEventListener('change', engine.dirty);
     c.addEventListener('start', () => {
       this.tween = null;
@@ -249,10 +279,6 @@ export class Navigator {
       this.tween.t0.add(delta);
       this.tween.c0.add(delta);
     }
-    if (this.slide) {
-      this.slide.from.add(delta);
-      this.slide.to.add(delta);
-    }
     this.engine.camera.updateMatrixWorld();
   }
 
@@ -296,20 +322,36 @@ export class Navigator {
     this.engine.camera.quaternion.copy(this.look);
   }
 
-  setMode(m: NavMode) {
+  setMode(m: NavMode, returnToOrbit = true) {
     if (m === this.mode) return;
+    const e = this.engine;
+    const cam = e.camera;
     const s0 = this.scale();
+    this.tween = null;
     this.mode = m;
     if (m === 'fly') {
+      if (this.orbitReady) {
+        const anchor = e.follow ?? (e.origin.id === 'gc' ? 'gc' : 'sun');
+        const offset = this.controls.target.clone().sub(e.anchorLocal(anchor));
+        this.orbitReturn = { anchor, offset, follow: e.follow };
+      }
       this.flyS = s0;
       this.syncYawPitch();
       this.vel.set(0, 0, 0);
       this.controls.enabled = false;
     } else {
       this.lookTween = null;
-      // keep the roll the flight ended with: the orbit controls take the camera's current up
-      this.engine.camera.up.set(0, 1, 0).applyQuaternion(this.look);
-      this.controls.target.copy(this.engine.camera.position).add(this.fwd(this.vF).multiplyScalar(this.flyS));
+      this.setUp(this.vR.set(0, 1, 0).applyQuaternion(this.look));
+      if (returnToOrbit) {
+        const pivot = this.orbitReturn;
+        if (pivot) {
+          e.follow = pivot.follow;
+          this.controls.target.copy(e.anchorLocal(pivot.anchor)).add(pivot.offset);
+        } else this.controls.target.copy(e.anchorLocal('sun'));
+        cam.lookAt(this.controls.target);
+      } else this.controls.target.copy(cam.position).add(this.fwd(this.vF).multiplyScalar(this.flyS));
+      this.resetZoomLimit();
+      this.orbitReady = true;
       this.controls.enabled = true;
     }
     this.engine.dirty();
@@ -331,6 +373,8 @@ export class Navigator {
 
   /** fly so that `targetFn()` (render space, re-evaluated during the flight) ends up at distance R in direction dir */
   flyTo(targetFn: () => Vector3, R: number, dir?: Vector3, onEnd?: () => void) {
+    this.resetZoomLimit();
+    if (this.mode === 'orbit') this.orbitReady = true;
     const cam = this.engine.camera;
     const t0 = this.controls.target.clone();
     const c0 = cam.position.clone();
@@ -387,21 +431,23 @@ export class Navigator {
   goView(v: ViewSpec, instant = false, onEnd?: () => void) {
     const e = this.engine;
     instant ||= reducedMotion();
-    e.follow = v.follow ? v.anchor : null;
     const up1 = v.up ? new Vector3(...v.up).normalize() : Y.clone();
     const off = new Vector3(...v.cam);
-    const fit = this.fitK();
+    const fit = v.fly || v.fit === false ? 1 : this.fitK();
     const tFn = () => e.anchorLocal(v.anchor, new Vector3()).add(new Vector3(...v.target));
-    if (v.fly) this.setMode('fly');
-    else this.setMode('orbit');
-    const R = off.length() * (v.fly ? 1 : fit);
+    this.setMode(v.fly ? 'fly' : 'orbit', false);
+    e.follow = v.follow ? v.anchor : null;
+    const R = off.length() * fit;
     if (instant) {
+      this.resetZoomLimit();
+      if (!v.fly) this.orbitReady = true;
       this.setUp(up1);
       const t = tFn();
       this.controls.target.copy(t);
       e.camera.position.copy(t).add(off.clone().normalize().multiplyScalar(R));
       e.camera.lookAt(t);
       if (this.mode === 'fly') {
+        this.flyS = R;
         this.syncYawPitch();
         this.applyYawPitch();
       }
@@ -410,10 +456,7 @@ export class Navigator {
       onEnd?.();
       return;
     }
-    if (v.fly) {
-      // fly views: the camera ends at target + cam, looking at the target
-      this.flyTo(tFn, off.length(), off, onEnd);
-    } else this.flyTo(tFn, R, off, onEnd);
+    this.flyTo(tFn, R, off, onEnd);
     if (this.tween) this.tween.up1 = up1;
   }
 
@@ -465,15 +508,10 @@ export class Navigator {
     if (this.mode === 'fly') changed = this.flyUpdate(dt, now);
     else {
       moving = this.keyMove(dt) || moving;
-      if (this.tween) this.cancelZoomSlide();
-      if (this.slide) {
-        const k = Math.min(1, (now - this.slide.s) / 350);
-        this.controls.target.lerpVectors(this.slide.from, this.slide.to, k * k * (3 - 2 * k));
-        if (k >= 1) this.slide = null;
-        moving = true;
+      if (!this.tween) {
+        this.controls.applyPinch();
+        changed = this.controls.update() || this.controls.autoRotate;
       }
-      this.updateOrbitLimit();
-      if (!this.tween) changed = this.controls.update() || this.controls.autoRotate;
     }
     const fov = this.fovDeg;
     if (Math.abs(cam.fov - fov) > 0.02) {
@@ -493,15 +531,7 @@ export class Navigator {
     const cam = this.engine.camera;
     const c = this.controls;
     this.kbOff.copy(cam.position).sub(c.target);
-    if (h.shift && (x || v)) {
-      const r = this.kbOff.length() * 0.7 * dt;
-      this.kbV.setFromMatrixColumn(cam.matrix, 0).multiplyScalar(-x * r);
-      c.target.add(this.kbV);
-      cam.position.add(this.kbV);
-      this.kbV.setFromMatrixColumn(cam.matrix, 1).multiplyScalar(v * r);
-      c.target.add(this.kbV);
-      cam.position.add(this.kbV);
-    } else if (x || v) {
+    if (x || v) {
       const q = new Quaternion().setFromUnitVectors(this.up, Y);
       this.kbOff.applyQuaternion(q);
       this.kbSph.setFromVector3(this.kbOff);
@@ -599,126 +629,87 @@ export class Navigator {
   }
 
   private zoomT = Number.NEGATIVE_INFINITY;
-  /** the closest the orbit may come to its centre when following nothing (set by startZoomIn) */
-  private minR = 1e-13;
-  /** the orbit centre gliding onto what is looked at (see startZoomIn) */
-  private slide: { s: number; from: Vector3; to: Vector3 } | null = null;
-  private vT = new Vector3();
+  private contentMin = 1e-13;
 
-  private cancelZoomSlide() {
-    if (!this.slide) return;
-    this.slide = null;
-    this.minR = 1e-13;
-  }
-
-  private updateOrbitLimit() {
-    const e = this.engine;
-    const f = e.follow;
-    const radius = f && e.anchors.has(f) ? e.anchors.get(f).radius : 0;
-    // A flight or a pan may have placed the camera closer than the last zoom limit.
-    const dT = e.camera.position.distanceTo(this.controls.target);
-    if (Number.isFinite(dT) && this.minR > dT) this.minR = Math.max(1e-13, dT);
-    this.controls.minDistance = Math.max(radius * 1.15, this.minR);
+  private resetZoomLimit() {
+    this.zoomT = Number.NEGATIVE_INFINITY;
+    this.contentMin = 1e-13;
+    this.controls.minDistance = 1e-13;
+    this.controls.takePinchScale();
   }
 
   private orbitZoomDelta(delta: number): number {
-    if (delta === 0) return 0;
-    if (delta < 0) this.startZoomIn();
-    else this.cancelZoomSlide();
-    this.updateOrbitLimit();
+    if (delta < 0) this.limitZoomIn();
+    else if (delta > 0) this.controls.minDistance = 1e-13;
     return delta * this.solarSpeedFactor();
   }
 
-  /** Orbit mode takes its centre for what is being looked at: the zoom heads for it, and the scale of the view (which
-   * decides what is drawn) is the distance to it. Panning can leave it anywhere, also in empty space (an off-centre
-   * pinch moves it too): then zooming in only closes in on nothing, past which the view could go on for tens of
-   * powers of ten without anything changing on the screen, and all of them had to be zoomed back out. So at the start
-   * of an inward zoom the centre is checked against what is drawn:
-   * 1. something drawn near it (within a quarter of the viewing distance): it is what is looked at, nothing changes;
-   * 2. else, what lies in the middle of the view becomes the centre, which glides onto it: a landmark (the Sun, a
-   *    planet, the Galactic centre, a galaxy group) within about 60 px of the middle; or else the nearest star or
-   *    galaxy within about 20 px, at most a hundred times farther than the centre was;
-   * 3. the zoom stops at a tenth of how far the centre is from what is drawn (Engine.contentDistance: a body's
-   *    surface, or a star or galaxy plus the closest approach that still shows something), never further out than the
-   *    camera already is, so it does not jump. No zoom can sink into scales where nothing is drawn. */
-  private startZoomIn() {
+  /** Limit approach along the current radial line. The selected centre never moves during a zoom. */
+  private limitZoomIn() {
+    const e = this.engine;
+    const target = this.controls.target;
+    const dir = this.vD.copy(e.camera.position).sub(target);
+    const distance = dir.length();
+    if (!(distance > 0) || !Number.isFinite(distance)) return;
+    dir.divideScalar(distance);
+
+    // Searching the catalogues once at the start of a gesture is enough for a fixed centre.
     const now = performance.now();
-    const fresh = now - this.zoomT > 400;
+    if (now - this.zoomT > 400) this.contentMin = 0.1 * e.contentDistance(target);
     this.zoomT = now;
-    // (following a body only carries the frame along with it: the centre is still checked)
-    if (!fresh || this.mode === 'fly' || this.tween) return;
-    const e = this.engine;
-    const cam = e.camera.position;
-    const t = this.controls.target;
-    const dT = cam.distanceTo(t);
-    if (!(dT > 0) || !Number.isFinite(dT)) return;
-    let dc = e.contentDistance(t);
-    if (dc > 0.25 * dT) {
-      const dir = this.vD.copy(t).sub(cam).divideScalar(dT);
-      let to = this.landmarkAt(dir, 60)?.pos ?? null;
-      if (!to) {
-        const D = this.nearestAlong(dir, 20);
-        if (D > 0 && D < 100 * dT) {
-          to = new Vector3();
-          e.contentDistance(this.vT.copy(cam).addScaledVector(dir, D), to);
-        }
-      }
-      if (to) {
-        this.slide = { s: now, from: t.clone(), to };
-        dc = e.contentDistance(to);
-      }
-      e.dirty();
-    }
-    this.minR = Math.max(1e-13, Math.min(dT, Number.isFinite(dc) ? 0.1 * dc : 1e-13));
-    // a centre inside a body (the Sun's centre, say: its surface is then "0 away"): stop outside its surface
-    const c = this.slide?.to ?? t;
-    for (const l of e.landmarks()) if (l.r) this.minR = Math.max(this.minR, 1.15 * l.r - l.pos.distanceTo(c));
-  }
-
-  /** the landmark nearest to a direction from the camera, within `px` pixels of it */
-  private landmarkAt(dir: Vector3, px: number): { pos: Vector3 } | null {
-    const e = this.engine;
-    const cam = e.camera.position;
-    let bestTan = (px * 2 * Math.tan((e.camera.fov * D2R) / 2)) / innerHeight;
-    let best: { pos: Vector3 } | null = null;
+    let limit = Number.isFinite(this.contentMin) ? this.contentMin : 1e-13;
     for (const l of e.landmarks()) {
-      const v = this.vT.copy(l.pos).sub(cam);
-      const along = v.dot(dir);
-      if (along <= 0) continue;
-      const tn = Math.sqrt(Math.max(0, v.lengthSq() - along * along)) / along;
-      if (tn < bestTan) {
-        bestTan = tn;
-        // landmarks are refilled on every call: keep a copy
-        best = { pos: l.pos.clone() };
-      }
+      if (!l.r) continue;
+      const offset = this.vR.copy(l.pos).sub(target);
+      const along = offset.dot(dir);
+      const halfSq = (1.15 * l.r) ** 2 - Math.max(0, offset.lengthSq() - along * along);
+      if (halfSq < 0) continue;
+      const half = Math.sqrt(halfSq);
+      if (along - half <= distance) limit = Math.max(limit, along + half);
     }
-    return best;
+    this.controls.minDistance = Math.max(1e-13, Math.min(distance, limit));
   }
 
-  /** the depth of the nearest thing drawn within `px` pixels of a direction from the camera (0 if none) */
-  private nearestAlong(dir: Vector3, px: number): number {
-    const cam = this.engine.camera;
-    const tan = (px * 2 * Math.tan((cam.fov * D2R) / 2)) / innerHeight;
-    const ds: number[] = [];
-    for (const m of this.engine.modules) m.pick?.(cam.position, dir, tan * tan, ds);
-    let d = Number.POSITIVE_INFINITY;
-    for (const x of ds) if (x > 0 && x < d) d = x;
-    return Number.isFinite(d) ? d : 0;
-  }
-
-  /** double click / tap: orbit -> that point becomes the centre and the camera moves in; fly -> turn to it */
+  /** Double click / tap: focus a visible object in orbit, or turn towards the ray in fly mode. */
   focusAt(x: number, y: number) {
+    const e = this.engine;
     const r = this.ray(x, y);
-    const cam = this.engine.camera;
+    const cam = e.camera;
     if (this.mode === 'fly') {
       // turn towards the clicked direction by the shortest rotation
       const q1 = new Quaternion().setFromUnitVectors(this.fwd(new Vector3()), r).multiply(this.look);
       this.lookTween = { s: performance.now(), q0: this.look.clone(), q1 };
     } else {
-      const D = this.pickDepth(r, 9) || cam.position.distanceTo(this.controls.target);
-      const t1 = cam.position.clone().addScaledVector(r, D);
-      this.engine.follow = null;
-      this.flyTo(() => t1.clone(), Math.max(1e-13, D * 0.55), r.clone().negate());
+      let body: BodyHit | null = null;
+      for (const m of e.modules) {
+        const hit = m.pickBody?.(cam.position, r);
+        if (hit && (!body || hit.depth < body.depth)) body = hit;
+      }
+      if (body) {
+        const off = cam.position.clone().sub(e.anchorLocal(body.anchor));
+        const radius = Math.max(1.15 * body.radius, 0.55 * off.length());
+        if (!off.lengthSq()) off.copy(r).negate();
+        this.goView({
+          anchor: body.anchor,
+          target: [0, 0, 0],
+          cam: off.setLength(radius).toArray(),
+          follow: body.anchor !== 'sun',
+          up: this.up.toArray(),
+          fit: false,
+        });
+      } else {
+        const depth = this.pickDepth(r, 9);
+        if (!(depth > 0)) return;
+        const anchor = e.origin.id === 'gc' ? 'gc' : 'sun';
+        const target = cam.position.clone().addScaledVector(r, depth).sub(e.anchorLocal(anchor));
+        this.goView({
+          anchor,
+          target: target.toArray(),
+          cam: r.multiplyScalar(-Math.max(1e-13, depth * 0.55)).toArray(),
+          up: this.up.toArray(),
+          fit: false,
+        });
+      }
     }
     this.engine.dirty();
   }
@@ -763,11 +754,14 @@ export class Navigator {
       this.touch = true;
       this.emit();
     }
-    if (e.pointerType !== 'mouse') this.drag.t0 = { x: e.clientX, y: e.clientY, s: performance.now() };
-    if (this.mode !== 'fly') {
-      this.cancelZoomSlide();
-      return;
+    if (e.pointerType !== 'mouse') {
+      if (e.isPrimary) this.drag.t0 = { x: e.clientX, y: e.clientY, s: performance.now() };
+      else {
+        this.drag.t0 = null;
+        this.drag.tap = null;
+      }
     }
+    if (this.mode !== 'fly') return;
     try {
       this.engine.canvas.setPointerCapture(e.pointerId);
     } catch {}
@@ -798,10 +792,10 @@ export class Navigator {
 
   private pup = (e: PointerEvent) => {
     const dr = this.drag;
-    if (dr.t0 && e.pointerType !== 'mouse') {
+    if (dr.t0 && e.isPrimary && e.pointerType !== 'mouse') {
       const t = dr.t0;
       const now = performance.now();
-      if (now - t.s < 300 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) {
+      if (e.type === 'pointerup' && now - t.s < 300 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 12) {
         if (
           dr.tap &&
           now - dr.tap.s < 350 &&

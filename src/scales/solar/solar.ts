@@ -30,7 +30,7 @@ import { eclipticToFrame, equatorialToFrame } from '../../engine/core/frames';
 import { Store } from '../../engine/core/store';
 import type { SimClock } from '../../engine/core/time';
 import { AU, D2R, J2000, KM, smoothstep } from '../../engine/core/units';
-import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
+import type { BodyHit, Engine, FrameContext, Landmark, SceneModule } from '../../engine/render/engine';
 import { type OrbitLine, orbitLine, setOrbitPoints } from '../../engine/render/orbitLine';
 import { trueColor } from '../../engine/render/trueColor';
 import { BODIES, type BodyDef, GM_SUN } from './bodies';
@@ -309,13 +309,17 @@ export class SolarModule implements SceneModule {
     const e = this.engine;
     const b = this.bodies.get(id);
     if (!b) return;
-    const nav = e.nav;
-    if (nav.mode === 'fly') nav.setMode('orbit');
     const p = this.posOf(id, new Vector3());
     const dir = e.camera.position.clone().sub(p);
     if (dir.lengthSq() < 1e-40) dir.set(0, 0, 1);
-    e.follow = id === 'sun' ? null : id;
-    nav.flyTo(() => this.posOf(id, new Vector3()), this.viewRadius(id) * (b.ring ? 7 : 4), dir.normalize());
+    e.nav.goView({
+      anchor: id,
+      target: [0, 0, 0],
+      cam: dir.setLength(this.viewRadius(id) * (b.ring ? 7 : 4)).toArray(),
+      follow: id !== 'sun',
+      up: e.camera.up.toArray(),
+      fit: false,
+    });
   }
 
   // ---------------- ephemeris ----------------
@@ -636,8 +640,8 @@ export class SolarModule implements SceneModule {
     this.glow.scale.setScalar((gp * 2 * Math.tan((e.camera.fov * D2R) / 2)) / (innerHeight * e.dpr));
     (this.glow.material as SpriteMaterial).opacity = Math.min(1, 0.06 * I) * (1 - smoothstep(150, 400, s));
     this.glow.visible = (this.glow.material as SpriteMaterial).opacity > 0.003;
-    // stop following a body once far away from it
-    if (e.follow && this.bodies.has(e.follow)) {
+    // Free flight can leave a body behind. In orbit it remains the explicit centre at every distance.
+    if (ctx.fly && e.follow && this.bodies.has(e.follow)) {
       const b = this.bodies.get(e.follow)!;
       if (this.posOf(b.def.id, this.tmp).distanceTo(cam) > Math.max(5 * AU, b.Rd * 1e4)) e.follow = null;
     }
@@ -658,16 +662,20 @@ export class SolarModule implements SceneModule {
     }
   }
 
-  pick(origin: Vector3, dir: Vector3, _tan2: number, out: number[]) {
+  pickBody(origin: Vector3, dir: Vector3): BodyHit | null {
+    let hit: BodyHit | null = null;
     for (const b of this.bodies.values()) {
       if (!b.orient.visible) continue;
       const c = b.orient.position;
       const L = this.tmp.copy(c).sub(origin);
       const tca = L.dot(dir);
       if (tca < 0) continue;
-      const d2 = L.lengthSq() - tca * tca;
-      if (d2 <= (b.Rd * 1.5) ** 2) out.push(tca, tca, tca);
+      const halfSq = b.Rd ** 2 - Math.max(0, L.lengthSq() - tca * tca);
+      if (halfSq < 0) continue;
+      const depth = Math.max(0, tca - Math.sqrt(halfSq));
+      if (!hit || depth < hit.depth) hit = { anchor: b.def.id, depth, radius: b.Rd };
     }
+    return hit;
   }
 
   get busy(): boolean {

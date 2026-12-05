@@ -83,7 +83,7 @@ test('zooming in stops at what is drawn', async ({ page }) => {
   expect(s).toBeGreaterThan(2.25e-8);
 });
 
-test('orbit zoom slows near the Sun and retreat keeps the current centre', async ({ page }) => {
+test('orbit zoom slows near the Sun and keeps the current centre in both directions', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('./explore/#earth');
   await page.waitForFunction(() => (window as unknown as { cv?: App }).cv?.galaxy.ready);
@@ -106,10 +106,12 @@ test('orbit zoom slows near the Sun and retreat keeps the current centre', async
     // Start a fresh outward zoom with Earth close enough to the ray to have been selected as a new centre.
     await new Promise((resolve) => setTimeout(resolve, 450));
     wheel(120);
+    const retreat = nav.scale() / before;
+    wheel(-100);
     await new Promise((resolve) => setTimeout(resolve, 500));
     return {
       ratios,
-      retreat: nav.scale() / before,
+      retreat,
       centreDrift: nav.controls.target.clone().sub(engine.anchorLocal('earth')).distanceTo(centre) / earthR,
     };
   }, AU);
@@ -122,4 +124,66 @@ test('orbit zoom slows near the Sun and retreat keeps the current centre', async
   expect(far).toBeCloseTo(0.95 ** 1.15, 6);
   expect(result.retreat).toBeCloseTo(0.95 ** (-1.2 * 1.15 * 0.35), 6);
   expect(result.centreDrift).toBeLessThan(1e-5);
+});
+
+test('orbit gestures keep the scene target and the home button centres the Sun at galaxy scales', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('cv-panel-seen', '1'));
+  await page.goto('./explore/#earth');
+  await page.waitForFunction(() => (window as unknown as { cv?: App }).cv?.engine.origin.id === 'earth');
+
+  const orbitState = () =>
+    page.evaluate(() => {
+      const e = (window as unknown as { cv: App }).cv.engine;
+      return {
+        radius: e.nav.scale(),
+        earthDrift: e.nav.controls.target.distanceTo(e.anchorLocal('earth')),
+        heading: e.camera.getWorldDirection(e.camera.position.clone()).toArray(),
+      };
+    });
+  const before = await orbitState();
+  await page.mouse.move(620, 350);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(710, 370);
+  await page.mouse.up({ button: 'right' });
+  await expect.poll(async () => (await orbitState()).heading).not.toEqual(before.heading);
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
+  const touch = (dx: number, span: number) => [
+    { id: 1, x: 640 + dx - span, y: 350 },
+    { id: 2, x: 640 + dx + span, y: 350 },
+  ];
+  const beforeTouch = await orbitState();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch(0, 40) });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(30, 40) });
+  const translated = await orbitState();
+  expect(translated.heading).not.toEqual(beforeTouch.heading);
+  expect(translated.radius / beforeTouch.radius).toBeCloseTo(1, 4);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(30, 60) });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect.poll(async () => (await orbitState()).radius).toBeLessThan(translated.radius);
+  const pinched = await orbitState();
+  expect(pinched.earthDrift).toBeLessThan(1e-15);
+
+  await page.goto('./explore/#jupiter');
+  await page.waitForFunction(() => (window as unknown as { cv: App }).cv.status.get().view === 'jupiter');
+  expect(
+    await page.evaluate(() => {
+      const e = (window as unknown as { cv: App }).cv.engine;
+      return e.nav.controls.target.distanceTo(e.anchorLocal('jupiter'));
+    }),
+  ).toBeLessThan(1e-15);
+
+  await page.goto('./explore/#face');
+  await page.waitForFunction(() => (window as unknown as { cv: App }).cv.status.get().view === 'face');
+  const galacticRadius = (await orbitState()).radius;
+  expect(galacticRadius).toBeGreaterThan(1500);
+  await page.getByRole('button', { name: '以太阳为中心归位' }).click();
+  const home = await page.evaluate(() => {
+    const e = (window as unknown as { cv: App }).cv.engine;
+    return { radius: e.nav.scale(), drift: e.nav.controls.target.distanceTo(e.anchorLocal('sun')) };
+  });
+  expect(home.drift).toBeLessThan(1e-10);
+  expect(home.radius / galacticRadius).toBeCloseTo(1, 6);
 });

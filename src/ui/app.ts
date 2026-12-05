@@ -369,15 +369,13 @@ export class App {
     this.caption.set({ tour: undefined, next: undefined, kicker: this.cur ? CHAPTER_NAME[this.cur.scene.chapter] : c.kicker });
   }
 
-  /** the centre of the current scale (the Sun, the Galactic centre) back to the middle, keeping distance and direction */
+  /** Put the Sun at the centre of the view, keeping the current zoom and approach direction. */
   home() {
     const e = this.engine;
-    const s = e.ctx.s;
-    const anchor = s < 1500 ? 'sun' : 'gc';
-    const off = e.camera.position.clone().sub(e.nav.controls.target);
-    if (e.nav.mode === 'fly') e.nav.setMode('orbit');
-    e.follow = null;
-    e.nav.goView({ anchor, target: [0, 0, 0], cam: off.toArray() as [number, number, number] });
+    const distance = e.nav.scale();
+    const radius = this.solar.viewRadius('sun');
+    const off = e.camera.getWorldDirection(new Vector3()).multiplyScalar(-(distance < 1.15 * radius ? 4.2 * radius : distance));
+    e.nav.goView({ anchor: 'sun', target: [0, 0, 0], cam: off.toArray(), fit: false });
   }
 
   /** the camera's absolute position (Galactocentric pc) */

@@ -20,7 +20,7 @@ export function goTo(engine: Engine, pos: () => Vector3, R: number) {
   const dir = cam.clone().sub(p);
   if (d < 1e-12) dir.set(0, 0, 1);
   engine.follow = null;
-  if (engine.nav.mode === 'fly') engine.nav.setMode('orbit');
+  engine.nav.setMode('orbit', false);
   engine.nav.flyTo(pos, Math.min(d, R), dir.normalize());
 }
 

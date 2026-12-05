@@ -95,6 +95,12 @@ export interface Landmark {
   r?: number;
 }
 
+export interface BodyHit {
+  anchor: string;
+  depth: number;
+  radius: number;
+}
+
 export interface SceneModule {
   readonly id: string;
   /** move the anchors this module owns to the current simulation time (called before the origin is chosen) */
@@ -105,6 +111,8 @@ export interface SceneModule {
   landmarks?(out: Landmark[]): void;
   /** distance from the camera to the nearest solid surface (pc), for the near clipping plane */
   surfaceDistance?(): number;
+  /** nearest visible solid body intersecting the ray */
+  pickBody?(origin: Vector3, dir: Vector3): BodyHit | null;
   /** distances along a pick ray of what the module draws there */
   pick?(origin: Vector3, dir: Vector3, tan2: number, out: number[]): void;
   /** how far a point (render space) is from the nearest thing the module draws (Infinity if none): the distance to
