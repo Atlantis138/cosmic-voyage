@@ -1,4 +1,4 @@
-// One layer for all labels (docs/ARCHITECTURE.md §4.8, D58). Labels come in two kinds, set on two planes:
+// One layer for all labels (docs/ARCHITECTURE.md §4.8, D61). Labels come in two kinds, set on two planes:
 //
 //   notes        names of single objects (a planet, a star, a cluster, a galaxy): a marker on the object and the name
 //                beside it, with a dark halo so it reads over anything. Clickable. They keep clear of each other and of

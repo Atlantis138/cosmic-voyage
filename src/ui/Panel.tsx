@@ -21,7 +21,7 @@ import {
 import { fmtCount, fmtDist } from '../content/strings/zh/units';
 import { BRIGHT_MODES } from '../scales/brightness';
 import { COSMIC_LAYERS, slabThickness } from '../scales/cosmic/cosmic';
-import { GALAXY_LAYER_IDS } from '../scales/galaxy/galaxy';
+import { GALAXY_GROUPS, GALAXY_LAYER_IDS } from '../scales/galaxy/galaxy';
 import { GROUP_COLORS } from '../scales/solar/smallBodies';
 import type { App } from './app';
 import { scaleOf, useFrame, useNav, useStore } from './Hud';
@@ -175,8 +175,19 @@ const HR_COLOR: Record<string, string> = {
   cep: '#ffc24a',
   rr: '#7fd4ff',
   gc: '#ff8fb8',
+  cl: '#ff8fb8',
   mc: '#c8a2ff',
+  psr: '#7febe4',
+  bh: '#c98cff',
 };
+/** the rows of the galaxy layer list: a layer, or a group of layers switched together (GALAXY_GROUPS) in the place
+ * of its first member */
+const GROUPED = new Set(Object.values(GALAXY_GROUPS).flat());
+const GALAXY_ROWS: [string, string[]][] = GALAXY_LAYER_IDS.flatMap((id): [string, string[]][] => {
+  const g = Object.entries(GALAXY_GROUPS).find(([, m]) => m[0] === id);
+  if (g) return [[g[0], g[1]]];
+  return GROUPED.has(id) ? [] : [[id, [id]]];
+});
 const HR_AT: Record<string, [number, number]> = {
   ob: [-0.3, -4.6],
   ms: [0.62, 3.2],
@@ -530,16 +541,28 @@ function GalaxySec({ app, open }: { app: App; open: boolean }) {
     <Sec title={UI.secGalaxy} hint={UI.galaxyHint} open={open}>
       <Hrd app={app} />
       <ul className="layers">
-        {GALAXY_LAYER_IDS.filter((id) => GL[id]).map((id) => {
-          const ct = counts[id];
-          const ms = app.galaxy.ready ? app.galaxy.methods(id) : [];
+        {GALAXY_ROWS.filter(([id]) => GL[id]).map(([id, ids]) => {
+          const cs = ids.map((m) => counts[m]).filter(Boolean);
+          const ct = cs.length
+            ? { drawn: cs.reduce((a, c) => a + c.drawn, 0), count: cs.reduce((a, c) => a + c.count, 0) }
+            : undefined;
+          const ms = app.galaxy.ready ? [...new Set(ids.flatMap((m) => app.galaxy.methods(m)))] : [];
+          const n = ids.filter((m) => g.layers[m] !== false).length;
           return (
             <li key={id}>
               <label>
                 <input
                   type="checkbox"
-                  checked={g.layers[id] !== false}
-                  onChange={(e) => app.galaxy.store.set({ layers: { ...g.layers, [id]: e.target.checked } })}
+                  checked={n > 0}
+                  ref={(el) => {
+                    // a group with only some of its layers on (a scene may show only the young clusters)
+                    if (el) el.indeterminate = n > 0 && n < ids.length;
+                  }}
+                  onChange={(e) =>
+                    app.galaxy.store.set({
+                      layers: { ...g.layers, ...Object.fromEntries(ids.map((m) => [m, n < ids.length || e.target.checked])) },
+                    })
+                  }
                 />
                 <span className="nm">
                   <i className="sw" style={{ background: HR_COLOR[id], color: HR_COLOR[id] }} />
@@ -568,6 +591,9 @@ function GalaxySec({ app, open }: { app: App; open: boolean }) {
       </Check>
       <Check on={g.rings} set={(v) => app.galaxy.store.set({ rings: v })}>
         <Tag k="illustrative" /> {UI.galaxyRings}
+      </Check>
+      <Check on={g.dm} set={(v) => app.galaxy.store.set({ dm: v })} title={UI.dmTitle}>
+        <Tag k="derived" /> {UI.dm}
       </Check>
     </Sec>
   );

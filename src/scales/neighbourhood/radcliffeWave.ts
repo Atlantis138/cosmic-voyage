@@ -1,6 +1,6 @@
 // The Radcliffe Wave: the best-fit model of Konietzka et al. (2024) to the positions and motions of its molecular clouds
 // and young star clusters (dataset `radcliffe-wave`, derived). Drawn as a faint dashed line, a few pixels wide and
-// antialiased (three's Line2): a fitted model of the wave's crest, not an object one could see (D56, D58). The
+// antialiased (three's Line2): a fitted model of the wave's crest, not an object one could see (D56, D61). The
 // dashes have a fixed length in space (36 pc, gaps 24 pc), so they never crawl along the line while zooming. Its name
 // is inscribed along it.
 import { Color, Vector3 } from 'three';

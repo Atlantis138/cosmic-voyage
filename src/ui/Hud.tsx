@@ -12,6 +12,7 @@ import type { Store } from '../engine/core/store';
 import { jdToDate } from '../engine/core/time';
 import { SUN_POSITION } from '../engine/core/units';
 import { PC_LY } from '../scales/common';
+import { GALAXY_MARKERS } from '../scales/galaxy/galaxy';
 import { type App, SCALE_NAMES, type ScaleId } from './app';
 import Panel, { TABS, type Tab } from './Panel';
 
@@ -177,7 +178,7 @@ function Head({ app, home }: { app: App; home: string }) {
   const g = app.galaxy;
   const c = app.cosmic;
   const sum = (ls: { drawn: number }[]) => ls.reduce((a, l) => a + l.drawn, 0);
-  const stars = g.ready && g.fade > 0.05 ? sum(g.counts()) : 0;
+  const stars = g.ready && g.fade > 0.05 ? sum(g.counts().filter((l) => !GALAXY_MARKERS.includes(l.id))) : 0;
   const gals = c.ready && c.fade > 0.05 ? sum([...c.ds.layers.values()].filter((L) => L.live && L.spec.id !== 'void')) : 0;
   return (
     <header className="head">

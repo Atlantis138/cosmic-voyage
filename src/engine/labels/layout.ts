@@ -1,4 +1,4 @@
-// Pure layout helpers of the label layer (docs/ARCHITECTURE.md §4.8, D58): where a label's text goes on screen.
+// Pure layout helpers of the label layer (docs/ARCHITECTURE.md §4.8, D61): where a label's text goes on screen.
 // Screen coordinates are CSS pixels, y down.
 
 /** a box [x0, y0, x1, y1] */

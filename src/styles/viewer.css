@@ -62,7 +62,7 @@ body {
 .scalebar {
   z-index: 1;
 }
-/* ---------------- labels (docs/ARCHITECTURE.md §4.8, D58) ----------------
+/* ---------------- labels (docs/ARCHITECTURE.md §4.8, D61) ----------------
    Two planes: inscriptions (.lab-ins) beneath, notes (.lab-notes) above. .lb is a zero-size box at the label's anchor;
    .tx is the text. Font size, letter spacing, place and opacity are set by the label layer (engine/labels); the tier
    (t1-t4) gives the weight, the kind the colour: the colour of the thing in the view. System fonts only. */

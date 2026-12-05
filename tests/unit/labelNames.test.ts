@@ -1,5 +1,5 @@
 // The names the labels show: each named once, without "sketch" or "conjectured" in the name itself (that is told by
-// the inscription's style, the layer switch and the legend, D58), and the fame table naming only known labels.
+// the inscription's style, the layer switch and the legend, D61), and the fame table naming only known labels.
 import { describe, expect, it } from 'vitest';
 import { CONSTELLATIONS } from '../../src/content/strings/zh/constellations';
 import { CMB_NAME, MW_NAME, ZOA_NAME } from '../../src/content/strings/zh/cosmic';
