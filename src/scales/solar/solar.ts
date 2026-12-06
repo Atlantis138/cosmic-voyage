@@ -34,6 +34,7 @@ import type { BodyHit, Engine, FrameContext, Landmark, SceneModule } from '../..
 import { type OrbitLine, orbitLine, setOrbitPoints } from '../../engine/render/orbitLine';
 import { trueColor } from '../../engine/render/trueColor';
 import { BODIES, type BodyDef, GM_SUN } from './bodies';
+import { type Ephemeris, fromPlane, loadEphemeris } from './ephemeris';
 import { kepler, orbitPoint } from './kepler';
 import { Markers } from './markers';
 import { SmallBodies } from './smallBodies';
@@ -75,6 +76,17 @@ const PERIOD: Record<string, number> = {
   callisto: 16.689018,
 };
 
+/** Terrestrial Time (JD) for a clock time in UT (JD): the ephemeris tables run on TDB, which differs from TT by < 2 ms */
+const ttOf = (jd: number) => AE.MakeTime(jd - J2000).tt + J2000;
+
+/** two-body position (AU) from a body's fallback elements, used until the ephemeris dataset has loaded */
+function fallbackPoint(d: BodyDef, tt: number, out: number[]) {
+  const el = d.el!;
+  const n = d.periodDays ? (2 * Math.PI) / d.periodDays : Math.sqrt(GM_SUN / el[0] ** 3);
+  const M = el[5] * D2R + n * (tt - (d.epoch ?? J2000));
+  orbitPoint(el, kepler(((M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), el[1]), out);
+}
+
 interface Body {
   def: BodyDef;
   /** pole orientation (no spin) */
@@ -94,10 +106,11 @@ interface Body {
   orbit?: OrbitLine;
   orbitJd: number;
   orbitK: number;
+  /** whether the drawn orbit came from the ephemeris dataset */
+  orbitEph: boolean;
   texState: 0 | 1 | 2;
   /** rotation pole (frame axes, and J2000 equatorial) */
   pole: Vector3;
-  poleEq?: number[];
 }
 
 export class SolarModule implements SceneModule {
@@ -129,11 +142,15 @@ export class SolarModule implements SceneModule {
   private markers: Markers;
   private bodyList: Body[] = [];
   private sunR = 695700 * KM;
+  /** the solar-ephemeris dataset, once loaded */
+  private eph: Ephemeris | null = null;
+  private p3 = [0, 0, 0];
 
   constructor(
     readonly engine: Engine,
     readonly texBase: string,
     smallUrl: string,
+    ephUrl = '',
   ) {
     engine.scene.add(this.root, this.light, this.ambient);
     this.root.add(this.orbitGroup);
@@ -160,6 +177,7 @@ export class SolarModule implements SceneModule {
         a: (def.el ? def.el[0] : 0) * AU,
         orbitJd: Number.NaN,
         orbitK: -1,
+        orbitEph: false,
         texState: def.tex ? 0 : 2,
         pole: new Vector3(0, 1, 0),
       };
@@ -239,6 +257,14 @@ export class SolarModule implements SceneModule {
     this.glow.renderOrder = 5;
     this.root.add(this.glow);
     this.small = new SmallBodies(smallUrl, () => engine.dirty());
+    if (ephUrl)
+      loadEphemeris(ephUrl)
+        .then((eph) => {
+          this.eph = eph;
+          this.lastJd = Number.NaN;
+          engine.dirty();
+        })
+        .catch((e) => console.error('solar ephemeris', e));
     this.makeLabels();
     engine.labels.occluders.push((p, d) => this.occludes(p, d));
     this.root.add(this.small.group);
@@ -331,12 +357,9 @@ export class SolarModule implements SceneModule {
       const v = AE.HelioVector(d.ae as AE.Body, AE.MakeTime(jd - J2000));
       return equatorialToFrame(v.x * AU, v.y * AU, v.z * AU, out);
     }
-    const el = d.el!;
-    const ep = d.epoch ?? J2000;
-    const n = d.periodDays ? (2 * Math.PI) / d.periodDays : Math.sqrt(GM_SUN / el[0] ** 3);
-    const M = el[5] * D2R + n * (jd - ep);
-    const p = [0, 0, 0];
-    orbitPoint(el, kepler(((M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), el[1]), p);
+    const p = this.p3;
+    const tt = ttOf(jd);
+    if (!this.eph?.helio(d.id, tt, p)) fallbackPoint(d, tt, p);
     return eclipticToFrame(p[0] * AU, p[1] * AU, p[2] * AU, out);
   }
 
@@ -352,30 +375,27 @@ export class SolarModule implements SceneModule {
       const m = (jm || AE.JupiterMoons(t))[d.ae as 'io' | 'europa' | 'ganymede' | 'callisto'];
       return equatorialToFrame(m.x * AU, m.y * AU, m.z * AU, out);
     }
-    // other moons: Kepler elements in the parent's equatorial frame (illustrative accuracy)
-    const el = d.el!;
-    const par = b.parent!;
-    const mp = par.def.mass || 1e-9;
-    const n = d.periodDays ? (2 * Math.PI) / d.periodDays : Math.sqrt((GM_SUN * mp) / el[0] ** 3);
-    const M = el[5] * D2R + n * (jd - (d.epoch ?? J2000));
-    const p = [0, 0, 0];
-    orbitPoint(el, kepler(((M % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI), el[1]), p);
-    return this.parentEquatorial(par, p, out).multiplyScalar(AU);
+    const p = this.p3;
+    const tt = t.tt + J2000;
+    if (!this.eph?.moon(d.id, tt, p)) fallbackPoint(d, tt, p);
+    return equatorialToFrame(p[0] * AU, p[1] * AU, p[2] * AU, out);
   }
 
-  /** parent's equatorial frame (x: ascending node of its equator on the ICRF equator, z: pole) -> frame axes */
-  private parentEquatorial(par: Body, p: number[], out: Vector3): Vector3 {
-    const z = par.poleEq || [0, 0, 1];
-    let x = [-z[1], z[0], 0];
-    const lx = Math.hypot(x[0], x[1]) || 1;
-    x = [x[0] / lx, x[1] / lx, 0];
-    const y = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
-    return equatorialToFrame(
-      x[0] * p[0] + y[0] * p[1] + z[0] * p[2],
-      x[1] * p[0] + y[1] * p[1] + z[1] * p[2],
-      x[2] * p[0] + y[2] * p[1] + z[2] * p[2],
-      out,
-    );
+  /** the orbit to draw for a body not placed by astronomy-engine: elements [a, e, i, node, peri] for now, and for a
+   * moon the pole of the plane they refer to (ICRF) */
+  private drawnElements(b: Body): { el: number[]; pole?: number[] } {
+    const d = b.def;
+    const tt = ttOf(this.lastJd);
+    if (this.eph) {
+      if (b.parent) {
+        const m = this.eph.moonElements(d.id, tt);
+        if (m) return m;
+      } else {
+        const el = this.eph.helioElements(d.id, tt);
+        if (el) return { el };
+      }
+    }
+    return { el: d.el!, pole: b.parent ? [0, 0, 1] : undefined };
   }
 
   /** displayed radius and moon offsets for the schematic factor k */
@@ -413,7 +433,6 @@ export class SolarModule implements SceneModule {
         if (!ae || (b.def.kind === 'moon' && b.def.id !== 'moon')) continue;
         const ax = AE.RotationAxis(ae as AE.Body, t);
         const n = ax.north;
-        b.poleEq = [n.x, n.y, n.z];
         // prime meridian: from the node of the body's equator on the ICRF equator, by the spin angle W
         const q = [-n.y, n.x, 0];
         const lq = Math.hypot(q[0], q[1]) || 1;
@@ -477,12 +496,15 @@ export class SolarModule implements SceneModule {
         return v;
       };
     } else {
-      const el = d.el!;
+      const { el, pole } = this.drawnElements(b);
       const p = [0, 0, 0];
+      const q = [0, 0, 0];
       at = (x) => {
         orbitPoint(el, x * 2 * Math.PI, p);
-        if (b.parent) this.spread(b, this.parentEquatorial(b.parent, p, v).multiplyScalar(AU), v);
-        else eclipticToFrame(p[0] * AU, p[1] * AU, p[2] * AU, v);
+        if (pole) {
+          fromPlane(pole, p, q);
+          this.spread(b, equatorialToFrame(q[0] * AU, q[1] * AU, q[2] * AU, v), v);
+        } else eclipticToFrame(p[0] * AU, p[1] * AU, p[2] * AU, v);
         return v;
       };
       // where the body is now along this closed ellipse
@@ -518,6 +540,7 @@ export class SolarModule implements SceneModule {
     const P = PERIOD[d.id] || (d.periodDays ?? 0);
     const stale =
       !b.orbit ||
+      b.orbitEph !== (this.eph !== null) ||
       (b.parent && Math.abs(this.k - b.orbitK) > 1e-3) ||
       (d.ae && Math.abs(this.lastJd - b.orbitJd) > (P || 365) / 256) ||
       // the dense stretch follows the body; only for tracks on screen (fast moons with the clock running)
@@ -525,6 +548,7 @@ export class SolarModule implements SceneModule {
     if (!stale) return;
     b.orbitJd = this.lastJd;
     b.orbitK = this.k;
+    b.orbitEph = this.eph !== null;
     const pts = this.orbitPoints(b);
     if (!b.orbit) {
       // slate-grey tracks; planets a little wider than moons and small bodies

@@ -94,7 +94,7 @@ export class App {
       this.bright,
     );
     this.cosmic = new CosmicModule(e, url('cosmic-web'), this.bright);
-    this.solar = new SolarModule(e, `${cfg.base}textures/`, url('small-bodies'));
+    this.solar = new SolarModule(e, `${cfg.base}textures/`, url('small-bodies'), url('solar-ephemeris'));
     this.neighbourhood = new NeighbourhoodModule(e, url('solar-neighbourhood'), url('local-bubble'), url('radcliffe-wave'));
     e.add(this.solar);
     e.add(this.neighbourhood);

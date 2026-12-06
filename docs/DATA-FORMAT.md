@@ -14,7 +14,7 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
 ## 通用约定
 
 - **坐标系**：astropy 的银心坐标系（太阳在 (−8122, 20.8, 0) pc 附近），three.js 轴向为 (X, Z, −Y)：X 从太阳指向银心，Y 指向银河北极。单位 pc。
-- 太阳系内的数据（小天体轨道）用日心黄道 J2000 坐标系，单位 AU，由前端换算。
+- 太阳系内的数据（小天体轨道、星历）用日心黄道 J2000 坐标系（卫星用母行星中心的 ICRF 轴向），单位 AU，由前端换算。
 - 清单里的 `schema` 字段标明格式与版本；读取器遇到不认识的主版本号应报错，而不是猜。
 
 ## `cosmic-voyage/points@2`：点云
@@ -89,6 +89,43 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
 ```
 
 每条记录 8 个 float32（小端）：半长轴 a（AU）、偏心率 e、倾角 i、升交点黄经 Ω、近日点幅角 ω、平近点角 M（以上角度单位为度）、历元（儒略日 − 2451545）、类别编号。与点云一样，文件整体随机打乱。
+
+## `cosmic-voyage/ephemeris@1`：太阳系天体星历
+
+用于 astronomy-engine 不覆盖的矮行星、小天体与卫星（数据集 `solar-ephemeris`，来自 JPL Horizons；读取器 `scales/solar/ephemeris.ts`，D64）。一份 `manifest.json` 加一个节点文件：
+
+```jsonc
+{
+  "schema": "cosmic-voyage/ephemeris@1",
+  "frame": "heliocentric-ecliptic-j2000; moons: parent-centred ICRF",
+  "unit": "AU",
+  "id": "solar-ephemeris",
+  "kind": "measured",
+  "time": "TDB",                       // 所有时刻为儒略日（TDB）
+  "range": [2415020.5, 2488069.5],     // 1900-01-01 – 2100-01-01
+  "file": "nodes.bin",
+  "fields": ["a", "e", "i", "node", "peri", "M", "n"],
+  "helio": {                           // 绕太阳的天体：日心黄道 J2000
+    "ceres": { "t0": 2415020.5, "step": 40, "count": 1828, "offset": 0 }, ...
+  },
+  "moons": {                           // 卫星：母行星中心，ICRF 轴向
+    "phobos": {
+      "parent": "mars",
+      "pole": [x, y, z],               // 参考面的极（ICRF 单位矢量）；面内 x 轴 = 它在 ICRF 赤道上的升交点
+      "a": 6.27e-5, "e": 0.0151, "i": 1.076,     // AU、度（相对参考面）
+      "node": [Ω0, Ω1],                // 升交点经度 = Ω0 + Ω1·T，T 为距 J2000 的儒略世纪数，度
+      "peri": [ϖ0, ϖ1],                // 近点经度（Ω + ω），同上
+      "lam": [λ0, λ1, λ2]              // 平经度 = λ0 + λ1·T + λ2·T²
+    }, ...
+  },
+  "audit": { "ceres": { "samples": 1975, "max_arcsec": 0.44, "rms_arcsec": 0.11 }, "phobos": { "max_deg": 0.1, ... }, ... },
+  "source": "..."
+}
+```
+
+节点文件是小端 float32，每个节点 7 个数：半长轴 a（AU）、偏心率 e、倾角 i、升交点黄经 Ω、近日点幅角 ω、平近点角 M（度）、平均运动 n（度/日），都是 Horizons 在该时刻的日心密切根数。天体的第 k 个节点从第 `offset + 7k` 个数开始，时刻为 `t0 + k·step`。
+
+读取方法：时刻 t 落在节点 j、j+1 之间时，分别从两个节点按二体运动推算到 t（M = M₀ + n·Δt），再按 w = (t − t_j)/step 线性混合两个位置；在范围之外，从最近一端的节点推算。卫星的位置由上面的平均轨道直接算出（M = λ − ϖ，ω = ϖ − Ω），再从参考面转到 ICRF。`audit` 是构建时与 Horizons 独立样本比较的结果（从太阳或母行星看的角度偏差），读取器不依赖。
 
 ## `cosmic-voyage/shell@1`：围绕太阳的封闭面
 

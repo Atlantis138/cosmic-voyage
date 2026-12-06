@@ -12,6 +12,7 @@ pip install -r pipeline/requirements.txt
 | 数据集 | 下载 | 构建 |
 |---|---|---|
 | `small-bodies` 小行星与外海王星天体（JPL 小天体数据库） | `sh datasets/small-bodies/fetch.sh <工作目录>` | `python datasets/small-bodies/build.py <工作目录> <输出目录>` |
+| `solar-ephemeris` 矮行星、小天体与卫星的星历（JPL Horizons，1900–2100） | `python datasets/solar-ephemeris/fetch.py <工作目录>`（约 50 次请求，已下载的文件会跳过） | `python datasets/solar-ephemeris/build.py <工作目录> <输出目录>`（同时与 Horizons 逐个核对，超差即失败；另写出 `<工作目录>/fallback.txt`，即 `src/scales/solar/bodies.ts` 里的备用根数） |
 | `open-clusters` 疏散星团（Hunt & Reffert 2023，VizieR） | `sh datasets/open-clusters/fetch.sh <hr23.tsv>` | `python datasets/open-clusters/build.py <hr23.tsv> <输出目录>` |
 | `local-bubble` 本地泡泡壁（O’Neill 等 2024，Harvard Dataverse） | `sh datasets/local-bubble/fetch.sh <lb.fits>` | `python datasets/local-bubble/build.py <lb.fits> <输出目录>`（另需 astropy、healpy） |
 | `radcliffe-wave` 拉德克利夫波波形（Konietzka 等 2024，Harvard Dataverse） | `sh datasets/radcliffe-wave/fetch.sh <rw.csv>` | `python datasets/radcliffe-wave/build.py <rw.csv> <输出目录>` |

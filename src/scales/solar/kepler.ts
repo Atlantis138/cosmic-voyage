@@ -1,4 +1,5 @@
-// Two-body Kepler motion for the bodies without an analytic theory (scales/solar/bodies.ts).
+// Two-body Kepler motion: the ephemeris interpolation (scales/solar/ephemeris.ts) and the fallback elements of
+// scales/solar/bodies.ts.
 import { D2R } from '../../engine/core/units';
 
 /** eccentric anomaly E for mean anomaly M (rad) and eccentricity e < 1 (Newton's method) */
@@ -13,8 +14,12 @@ export function kepler(M: number, e: number): number {
 }
 
 /** position in the orbital frame -> reference frame (x, y, z), for elements a e i node peri at eccentric anomaly E */
-export function orbitPoint(el: number[], E: number, out: number[]) {
-  const [a, e, i, node, peri] = el;
+export function orbitPoint(el: ArrayLike<number>, E: number, out: number[]) {
+  const a = el[0];
+  const e = el[1];
+  const i = el[2];
+  const node = el[3];
+  const peri = el[4];
   const qx = a * (Math.cos(E) - e);
   const qy = a * Math.sqrt(1 - e * e) * Math.sin(E);
   const cw = Math.cos(peri * D2R);
