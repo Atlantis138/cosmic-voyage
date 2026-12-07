@@ -70,7 +70,8 @@ def load(d, cols=None):
         raise FileNotFoundError(f"{W / d}: no downloads")
     if d in ("census", "hot", "disk", "rr", "cep", "mc") and not (W / d / "COMPLETE").exists():
         raise RuntimeError(f"{W / d}: download not complete (run fetch.py)")
-    x = pd.concat([pd.read_csv(f, low_memory=False, usecols=cols) for f in fs], ignore_index=True)
+    parts = [pd.read_csv(f, low_memory=False, usecols=cols) for f in fs]
+    x = pd.concat([p for p in parts if len(p)] or parts[:1], ignore_index=True)   # empty ranges carry no dtypes
     if "source_id" in x and x.source_id.duplicated().any():
         raise ValueError(f"{d}: duplicate source_id")
     return x
