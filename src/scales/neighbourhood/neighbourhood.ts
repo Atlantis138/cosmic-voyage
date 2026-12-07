@@ -7,7 +7,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { CONSTELLATIONS } from '../../content/strings/zh/constellations';
 import { NEAR_STARS } from '../../content/strings/zh/neighbourhood';
-import { equatorialToFrame } from '../../engine/core/frames';
+import { STAR_NAMES } from '../../content/strings/zh/stars';
 import { Store } from '../../engine/core/store';
 import { smoothstep } from '../../engine/core/units';
 import type { Engine, FrameContext, SceneModule } from '../../engine/render/engine';
@@ -16,9 +16,16 @@ import { LocalBubble } from './localBubble';
 import { RadcliffeWave } from './radcliffeWave';
 import { Structures } from './structures';
 
+/**
+ * sky.json (solar-neighbourhood, D66): positions relative to the Sun, taken from the stars' own points, so that names and
+ * figure lines sit exactly on them. stars: [HIP, x, y, z, V]; near: [Gaia DR4 source_id (or "hip:<HIP>"), x, y, z, G].
+ */
 interface Sky {
-  constellations: { id: string; name: string; lines: number[][]; label: number[] }[];
-  stars: [string, number, number, number, number][];
+  /** open clusters within 500 pc: [Hunt & Reffert name, x, y, z] */
+  clusters: [string, number, number, number][];
+  constellations: { id: string; lines: number[][]; hips: [number | string, number | string][]; label: number[] }[];
+  stars: [number, number, number, number, number][];
+  near: [string, number, number, number, number][];
 }
 
 export interface NeighbourhoodState {
@@ -97,7 +104,7 @@ export class NeighbourhoodModule implements SceneModule {
     const sunAt = (v: number[]) => (out: Vector3) => this.engine.anchorLocal('sun', out).add(this.tmp.set(v[0], v[1], v[2]));
     for (const c of sky.constellations)
       e.labels.add({
-        text: CONSTELLATIONS[c.id] || c.name,
+        text: CONSTELLATIONS[c.id] || c.id,
         kind: 'cons',
         // a region of the sky: an inscription, spaced out, no marker
         shape: 'sky',
@@ -107,11 +114,14 @@ export class NeighbourhoodModule implements SceneModule {
         rule: () => this.store.get().lines && this.store.get().names && this.sky > 0.3 && this.dSun < 6,
       });
     // famous nearby stars too faint for the naked eye: named once out among the stars, near them
-    for (const [name, ra, dec, dist] of NEAR_STARS) {
-      const a = ra * 15 * (Math.PI / 180);
-      const b = dec * (Math.PI / 180);
-      const p = equatorialToFrame(Math.cos(b) * Math.cos(a), Math.cos(b) * Math.sin(a), Math.sin(b)).multiplyScalar(dist);
-      const v = [p.x, p.y, p.z];
+    this.structures.addGroups(new Map(sky.clusters.map((c) => [c[0], c.slice(1, 4) as number[]])));
+    const near = new Map(sky.near.map((r) => [r[0], r.slice(1, 4) as number[]]));
+    for (const [name, id] of NEAR_STARS) {
+      const v = near.get(id);
+      if (!v) {
+        console.warn('near star not in sky.json', name, id);
+        continue;
+      }
       const o = new Vector3();
       e.labels.add({
         text: name,
@@ -125,10 +135,11 @@ export class NeighbourhoodModule implements SceneModule {
     }
     // the brightest stars: named when seen from near the Sun, or close to the star itself
     for (const s of sky.stars) {
-      if (s[4] > 4 || !s[0]) continue;
+      const name = STAR_NAMES[s[0]];
+      if (s[4] > 4 || !name) continue;
       const v = [s[1], s[2], s[3]];
       e.labels.add({
-        text: s[0],
+        text: name,
         kind: 'star',
         tier: s[4] < 1 ? 2 : 3,
         pr: 8.2 - 0.5 * s[4],

@@ -14,8 +14,8 @@ export const J2000 = 2_451_545.0;
 /** Mean obliquity of the ecliptic at J2000 (IAU 2006), degrees. */
 export const OBLIQUITY_J2000 = 23.439_279_444;
 
-/** The Sun in the common frame (astropy Galactocentric defaults: R0 = 8.122 kpc, z_sun = 20.8 pc), pc. */
-export const SUN_POSITION: readonly [number, number, number] = [-8122, 20.8, 0];
+/** The Sun in the common frame (astropy Galactocentric defaults: 8.122 kpc from Sgr A*, z_sun = 20.8 pc), pc. */
+export const SUN_POSITION: readonly [number, number, number] = [-8121.973_366_122_299, 20.8, 0];
 
 export function smoothstep(a: number, b: number, x: number): number {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));

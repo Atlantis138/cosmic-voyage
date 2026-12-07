@@ -20,7 +20,7 @@ export interface Scene {
   layers?: string[];
   /** 在默认图层之外再打开这些图层 */
   extra?: string[];
-  /** 画面的重点：其余可见图层调暗（只用于银河尺度） */
+  /** 画面的重点：其余可见图层调暗（只用于银河尺度）；'nb' 表示 100 秒差距内的全部单颗恒星（不分类型） */
   focus?: string[];
   /** 这一场景的亮度模式；不写则用读者自己选的 */
   mode?: BrightMode;

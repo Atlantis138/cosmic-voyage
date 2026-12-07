@@ -29,18 +29,15 @@ st = cvlib.staging_dir(OUT, "black-holes")
 xyz = cvlib.heliocentric_to_frame(d.ra.to_numpy(), d.dec.to_numpy(), dist.to_numpy())
 col = np.clip(np.round(d.m2.to_numpy() / 50 * 255), 0, 255).astype(np.uint8)
 mag = np.full(len(d), int(round((16 - MARKER_M) / 26 * 255)), np.uint8)
-q, lo, hi = cvlib.quantize(xyz)
-files = cvlib.write_records(st, "bh", q, np.stack([col, mag], 1))
+parts, xyz = cvlib.shell_parts(st, "bh", xyz, np.stack([col, mag], 1), {
+    "weight": 1.0, "method": "parallax", "kind": "measured", "lmean": float(10 ** (-0.4 * (MARKER_M - 4.67)))})
 cvlib.write_manifest(st, {
     "id": "black-holes",
     "record": {"stride": 8, "color": {"name": "m_bh_solar", "min": 0, "max": 50},
                "mag": {"name": "marker", "at0": 16, "at1": -10}},
-    "layers": {"bh": {"parts": [{
-        "weight": 1.0, "count": int(len(d)), "lo": lo, "hi": hi, "files": files, "method": "parallax", "kind": "measured",
-        "lmean": float(10 ** (-0.4 * (MARKER_M - 4.67))),
-    }], "meta": {"confidence_level": 1, "parallax_bias": "DR4 tentative_parallax_bias, fallback -0.05 mas"}}},
-    # named table: the Gaia name, position (pc, common frame), distance (pc), black hole mass, orbital period (days)
-    "extras": {"systems": [[str(r.gaia_black_hole_name), *[round(float(v), 2) for v in p], round(float(ds), 1),
+    "layers": {"bh": {"parts": parts, "meta": {"confidence_level": 1, "parallax_bias": "DR4 tentative_parallax_bias, fallback -0.05 mas"}}},
+    # named table: the Gaia name, position (pc, common frame; the point's decoded position), distance (pc), black hole mass, orbital period (days)
+    "extras": {"systems": [[str(r.gaia_black_hole_name), *[round(float(v), 4) for v in p], round(float(ds), 1),
                             round(float(r.m2), 2), round(float(r.period), 1)]
                            for r, p, ds in zip(d.itertuples(), xyz, dist)]},
     "source": "Gaia Collaboration (2026), Gaia DR4: Dormant black holes discovered in binaries (gaiadr4.bh_two_body_orbit)",

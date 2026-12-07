@@ -5,7 +5,7 @@ title: Gaia DR4 沉睡黑洞
 kind: measured
 scales: [neighbourhood, galaxy]
 order: 3
-data: { version: 2026-12-05-16079ce8 }
+data: { version: 2026-12-07-e88da9f7 }
 summary: Gaia DR4 在双星中发现的 26 个可靠的恒星级黑洞（Gaia BH1–BH26），每点一个，位置来自 Gaia 视差。
 sources:
 

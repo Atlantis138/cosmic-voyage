@@ -118,12 +118,10 @@ for method, rs in rows.items():
     xyz = cvlib.heliocentric_to_frame(a[:, 0], a[:, 1], a[:, 2])
     col = np.clip(np.round((np.log10(a[:, 3]) + 3) / 4 * 255), 0, 255).astype(np.uint8)
     mag = np.full(len(a), int(round((16 - MARKER_M) / 26 * 255)), np.uint8)
-    q, lo, hi = cvlib.quantize(xyz)
-    files = cvlib.write_records(st, f"psr_{method}", q, np.stack([col, mag], 1))
-    parts.append({
-        "weight": 1.0, "count": len(a), "lo": lo, "hi": hi, "files": files, "method": method,
+    parts += cvlib.shell_parts(st, f"psr_{method}", xyz, np.stack([col, mag], 1), {
+        "weight": 1.0, "method": method,
         "kind": "measured" if method == "indep" else "derived", "lmean": float(10 ** (-0.4 * (MARKER_M - 4.67))),
-    })
+    })[0]
     print(method, len(a))
 cvlib.write_manifest(st, {
     "id": "pulsars",

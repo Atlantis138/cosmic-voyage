@@ -5,7 +5,7 @@ title: 疏散星团
 kind: measured
 scales: [neighbourhood, galaxy]
 order: 3
-data: { version: 2026-12-04-481a3cfd }
+data: { version: 2026-12-07-d0fb4a32 }
 summary: Hunt & Reffert (2023) 用 Gaia DR3 找出的疏散星团 5217 个，按年龄分为年轻（不到 4000 万年）与年老两层。
 sources:
 

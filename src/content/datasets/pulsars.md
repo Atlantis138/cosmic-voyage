@@ -5,7 +5,7 @@ title: 脉冲星
 kind: measured
 scales: [neighbourhood, galaxy]
 order: 3
-data: { version: 2026-12-05-57143fa0 }
+data: { version: 2026-12-07-e0639ead }
 summary: ATNF 脉冲星星表（v2.9.0）中 4332 颗有距离的脉冲星，每点一颗。
 sources:
 

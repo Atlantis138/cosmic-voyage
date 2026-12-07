@@ -24,11 +24,12 @@ const manifest: PointsManifest = {
     one: { parts: [part(1000)], meta: {} },
     two: { parts: [part(1000)], meta: {} },
     alt: { parts: [part(400, { alt: 'sys' }), part(400, { alt: 'raw' })], meta: {} },
+    mixed: { parts: [part(200, { role: 'bright' }), part(2000, { role: 'sample', weight: 67 })], meta: {} },
   },
   extras: {},
 };
 
-async function dataset() {
+async function dataset(partFull?: (l: { full?: boolean }, p: PartManifest) => boolean) {
   const requested: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -46,7 +47,9 @@ async function dataset() {
       { id: 'one', size: 1 },
       { id: 'two', size: 1, share: 2 },
       { id: 'alt', size: 1, on: false },
+      { id: 'mixed', size: 1, on: !!partFull },
     ],
+    partFull,
     ramp: null as unknown as Texture,
     color: () => new Color(),
     mref: 0,
@@ -97,5 +100,23 @@ describe('PointDataset.allocate', () => {
     ds.allocate();
     expect(requested.filter((u) => u.endsWith('b.bin')).length).toBe(1); // full's second chunk
     expect(requested.filter((u) => u.endsWith('a.bin')).length).toBe(3);
+  });
+
+  it('draws parts of a role complete inside a budgeted layer, and thins each part by its own frac', async () => {
+    const { ds } = await dataset((l, p) => !!l.full || p.role === 'bright');
+    ds.budget = 1000;
+    ds.allocate();
+    const bright = target(ds, 'mixed')[0];
+    expect(bright).toBe(200);
+    // the rest (1000 - 100 full - 200 bright = 700) is shared by one, two and the sampled part
+    const [P0, P1] = ds.layers.get('mixed')!.parts;
+    expect(target(ds, 'one')[0] + target(ds, 'two')[0] + target(ds, 'mixed')[1]).toBeLessThanOrEqual(700);
+    P0.frac = 0.5;
+    P1.frac = 0.5;
+    const before = target(ds, 'mixed')[1];
+    ds.allocate();
+    // the bright part halves exactly; the sampled one about halves (the budget freed by the bright part is shared out)
+    expect(target(ds, 'mixed')[0]).toBe(100);
+    expect(target(ds, 'mixed')[1]).toBeLessThan(0.6 * before);
   });
 });

@@ -29,6 +29,13 @@ export interface PartManifest {
   alt?: 'raw' | 'sys';
   sel?: number[];
   rmax?: number;
+  /**
+   * what the part's points are (star catalogues, D66): 'bright' every star brighter than G = 7, 'census' every star of
+   * the 100 pc census, 'single' other complete sets of single stars, 'sample' points that each stand for many stars
+   */
+  role?: 'bright' | 'census' | 'single' | 'sample';
+  /** distance range from the Sun of the part's points (pc; max null = no limit), for parts split into shells */
+  shell?: [number, number | null];
 }
 
 export interface PointsManifest {
@@ -56,6 +63,8 @@ export class PointPart {
   readonly req: boolean[] = [];
   target = 0;
   drawn = 0;
+  /** share of the part's points drawn, on top of its layer's `frac` (set by the module) */
+  frac = 1;
   /** spatial index of the loaded chunks, for nearest-point and pick queries (built when first asked for) */
   private index: PartIndex | null = null;
   constructor(
@@ -148,6 +157,8 @@ export interface DatasetOptions {
   hdr: boolean;
   /** size multiplier for a part (e.g. sparse samples drawn larger) */
   partSize?: (layer: LayerSpec, part: PartManifest) => number;
+  /** whether a part is always drawn complete (default: its layer's `full`) */
+  partFull?: (layer: LayerSpec, part: PartManifest) => boolean;
   onChange: () => void;
 }
 
@@ -217,13 +228,15 @@ export class PointDataset {
   allocate() {
     for (const P of this.parts) P.target = 0;
     let nc = 0;
+    const full = (P: PointPart) => (this.o.partFull ? this.o.partFull(P.layer.spec, P.m) : !!P.layer.spec.full);
+    const frac = (P: PointPart) => Math.min(1, P.layer.frac * P.frac);
     for (const P of this.parts) {
-      if (P.layer.live && P.layer.spec.full && this.active(P)) {
-        P.target = Math.max(1, Math.round(P.m.count * Math.min(1, P.layer.frac)));
+      if (P.layer.live && full(P) && this.active(P)) {
+        P.target = Math.max(1, Math.round(P.m.count * frac(P)));
         nc += P.target;
       }
     }
-    const ps = this.parts.filter((P) => P.layer.live && !P.layer.spec.full && this.active(P));
+    const ps = this.parts.filter((P) => P.layer.live && !full(P) && this.active(P));
     // each layer gets its share of the budget as if none were thinned, then keeps the fraction `frac` of it: a thinned
     // layer draws fewer points and the others do not take up what it leaves (the point is to save the work)
     const rest = Math.max(0, this.budget - nc);
@@ -238,7 +251,7 @@ export class PointDataset {
         if (sum(mid) > rest) hi = mid;
         else lo = mid;
       }
-    for (const P of ps) P.target = Math.round(want(P, lo) * Math.min(1, P.layer.frac));
+    for (const P of ps) P.target = Math.round(want(P, lo) * frac(P));
     if (this.manifest) {
       this.pump();
       this.updateDraw();

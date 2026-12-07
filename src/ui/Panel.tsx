@@ -165,8 +165,6 @@ const ex = (v: number) => `×${(2 ** v).toFixed(v < -1.5 ? 2 : 1)}`;
 
 // swatch colour of each star layer (on the HR legend and in the list)
 const HR_COLOR: Record<string, string> = {
-  nb: '#e9eef8',
-  br: '#fff6e8',
   ob: '#8fb0ff',
   ms: '#fff1dc',
   md: '#ff9a4a',

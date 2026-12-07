@@ -18,7 +18,15 @@ pip install -r pipeline/requirements.txt
 | `radcliffe-wave` 拉德克利夫波波形（Konietzka 等 2024，Harvard Dataverse） | `sh datasets/radcliffe-wave/fetch.sh <rw.csv>` | `python datasets/radcliffe-wave/build.py <rw.csv> <输出目录>` |
 | `pulsars` 脉冲星（ATNF 脉冲星星表） | `sh datasets/pulsars/fetch.sh <psrcat.db>`（总是最新版，版本号在文件第一行） | `python datasets/pulsars/build.py <psrcat.db> <输出目录>` |
 | `black-holes` 沉睡黑洞（Gaia DR4 `bh_two_body_orbit`） | `sh datasets/black-holes/fetch.sh <bh.csv>`（Gaia 档案库，126 行） | `python datasets/black-holes/build.py <bh.csv> <输出目录>`（只取可信度 1 级） |
-| `solar-neighbourhood` 100 pc 内恒星（Gaia DR4） | `python datasets/solar-neighbourhood/tap.py datasets/solar-neighbourhood/query.sql <gaia100.csv>`（按 source_id 分段请求 Gaia 档案库） | `python datasets/solar-neighbourhood/build.py <gaia100.csv> <输出目录> [<hip.csv> <constellations.json> <real_stars.json>]`（只更新恒星层时，加 `--sky <上一版的 sky.json>` 复用星座数据） |
-| `gaia-dr4-galaxy` 三维银河、`cosmic-web` 宇宙网 | 来自此前的两个页面，原始脚本已迁入 `datasets/gaia-dr4-galaxy/legacy/`、`datasets/cosmic-web/legacy/`（见各自的 README） | 先用旧脚本构建（或直接用 my-pages 里已发布的旧格式数据），再 `python convert_legacy.py <my-pages 检出目录> <输出目录>`：数据块原样复制，只重写清单 |
+| `gaia-dr4-galaxy` 三维银河与 `solar-neighbourhood` 太阳邻域（Gaia DR4，一次构建两份，D66） | `python datasets/gaia-dr4-galaxy/fetch.py <工作目录>`（Gaia 档案库，匿名查询；每段结果正好 5 万行或超时就把区间对半再查，已完成的步骤与分段会跳过，全部约需数小时）；球状星团成员仍用 `legacy/` 的 `gc_members.py`、`gc_counts.py`（放到 `<工作目录>/gc/`），`<工作目录>/ext/` 放 `gc_orbits.txt`、`mwgc.dat`（见 `legacy/README.md`）与 `open-clusters` 的 `hr23.tsv`；星座连线取 d3-celestial 的 `data/constellations.lines.json` 与 `data/constellations.json`（BSD 许可） | `python datasets/gaia-dr4-galaxy/build.py <工作目录> <输出目录> --sky-lines constellations.lines.json --sky-labels constellations.json`（同时发布两个数据集，摘要写在 `<输出目录>/star_build_summary.json`） |
+| `cosmic-web` 宇宙网 | 来自此前的页面，原始脚本已迁入 `datasets/cosmic-web/legacy/`（见其 README） | 先用旧脚本构建，再 `python convert_legacy.py <my-pages 检出目录> <输出目录>`（数据块原样复制，只重写清单）；2026-12-07 起再用 `python datasets/cosmic-web/retilt.py <已发布版本目录> <输出目录>` 转到带倾角的统一坐标系（D65） |
 
 `cvlib/` 是公共函数：坐标换算到全站统一的银心坐标系（秒差距）、位置量化、写记录与清单、按内容哈希发布版本。
+
+发布前用审计脚本核对所有数据集（D66）：
+
+```sh
+python audit.py <数据分支检出目录> [<数据集 id>=<新版本号> ...]
+```
+
+不带版本号时检查站点正在用的版本（读登记文件）；给出新版本号就检查还没切换的新构建（新构建的输出目录要和数据分支放在同一个根目录下，可以用符号链接拼起来）。它核对坐标系常量与 astropy、各 part 的量化精度、重复的星、标签是否落在星点上、几个数据集之间同一天体的位置，以及 100 pc 普查朝银心与反银心方向的星数是否相当；有一项不过就以非零状态退出。

@@ -4,7 +4,7 @@ import { AnchorTree } from '../../src/engine/core/anchors';
 import { eclipticToFrame, galacticToHelio, radecToHelio } from '../../src/engine/core/frames';
 import { Store } from '../../src/engine/core/store';
 import { dateToJd, jdToDate } from '../../src/engine/core/time';
-import { AU, J2000, KM, LY } from '../../src/engine/core/units';
+import { AU, J2000, KM, LY, SUN_POSITION } from '../../src/engine/core/units';
 
 describe('units', () => {
   it('relate the astronomical unit, the kilometre and the light year to the parsec', () => {
@@ -16,15 +16,22 @@ describe('units', () => {
 
 describe('frames', () => {
   const dir = (v: Vector3) => v.clone().normalize();
-  it('puts the north Galactic pole on +Y', () => {
-    const p = dir(radecToHelio(192.85948, 27.12825, 1));
-    expect(p.y).toBeGreaterThan(1 - 1e-9);
+  it('puts Sgr A* at the origin (astropy Galactocentric: 8.122 kpc from the Sun)', () => {
+    const p = radecToHelio(266.4051, -28.936175, 8122).add(new Vector3(...SUN_POSITION));
+    expect(p.length()).toBeLessThan(0.01);
   });
-  it('puts the Galactic centre on +X (from the Sun)', () => {
-    const p = dir(radecToHelio(266.40499, -28.93617, 1));
-    const gc = galacticToHelio(0, 0, 1);
-    expect(p.dot(gc)).toBeGreaterThan(Math.cos((0.1 * Math.PI) / 180));
-    expect(gc.x).toBeCloseTo(1, 12);
+  it('tilts the north Galactic pole by about asin(z_sun / R0) = 0.147° from +Y, towards the Galactic centre', () => {
+    const p = dir(galacticToHelio(0, 90, 1));
+    expect(Math.acos(p.y) / (Math.PI / 180)).toBeCloseTo(0.1467, 3);
+    expect(p.x).toBeGreaterThan(0);
+    const q = dir(radecToHelio(192.85948, 27.12825, 1));
+    expect(q.dot(p)).toBeGreaterThan(1 - 1e-12);
+  });
+  it('agrees with astropy for a heliocentric position (Betelgeuse at 152.67 pc)', () => {
+    // astropy 8: SkyCoord(ra=88.79293899, dec=7.407064, distance=152.67 pc).transform_to(Galactocentric())
+    const p = radecToHelio(88.79293899, 7.407064, 152.67).add(new Vector3(...SUN_POSITION));
+    const astropy = new Vector3(-8263.937141, -2.61069, 51.052474);
+    expect(p.distanceTo(astropy)).toBeLessThan(0.01);
   });
   it('agrees on the ecliptic north pole (RA 18h, Dec 66.56°)', () => {
     const a = dir(eclipticToFrame(0, 0, 1));

@@ -6,8 +6,8 @@ The source table gives, for every HEALPix pixel (nside 256, RING, Galactic), the
 differential extinction peaks (d) and the extinction through the shell (Ag), from the 3D dust map of Edenhofer et al.
 (2024).  Both are smoothed to ~4 deg (the pixel-to-pixel scatter is noise at the scale we draw) and sampled on a
 2 deg longitude/latitude grid, closed by one vertex at each Galactic pole.  The vertices are written as positions
-relative to the Sun in the three.js axes of the common frame (x to l = 0, y to the north Galactic pole, z to l = 270),
-like the constellation lines of `solar-neighbourhood` (docs/DATA-FORMAT.md, `cosmic-voyage/shell@1`).
+relative to the Sun in the axes of the common frame (cvlib.galactic_vec_to_frame, D65); the grid itself stays in
+heliocentric Galactic (l, b) (docs/DATA-FORMAT.md, `cosmic-voyage/shell@1`).
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import numpy as np
 from astropy.io import fits
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from cvlib import publish, staging_dir  # noqa: E402
+from cvlib import galactic_vec_to_frame, publish, staging_dir  # noqa: E402
 
 DATASET = "local-bubble"
 STEP = 2.0                  # grid step (deg)
@@ -63,7 +63,7 @@ def main(src: str, out: str):
     r, w, th = sample(d_s), sample(lag_s), sample(thick_s)
 
     lr, br = np.radians(lon), np.radians(la)
-    pos = np.stack([r * np.cos(br) * np.cos(lr), r * np.sin(br), -r * np.cos(br) * np.sin(lr)], axis=1)
+    pos = galactic_vec_to_frame(np.stack([r * np.cos(br) * np.cos(lr), r * np.cos(br) * np.sin(lr), r * np.sin(br)], axis=1))
     rec = np.zeros(len(r), dtype=[("p", "<i2", 3), ("w", "u1"), ("t", "u1")])
     rec["p"] = np.round(pos / Q)
     rec["w"] = np.round(np.clip((w - AG_LO) / (AG_HI - AG_LO), 0, 1) * 255)

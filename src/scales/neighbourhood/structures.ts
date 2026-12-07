@@ -82,7 +82,7 @@ export class Structures {
 
   constructor(
     readonly engine: Engine,
-    sunAt: (v: Vector3) => (out: Vector3) => Vector3,
+    readonly sunAt: (v: Vector3) => (out: Vector3) => Vector3,
     on: () => boolean,
   ) {
     // heliosphere: the nose faces the interstellar wind (from Galactic l 5, b 12), the tail trails behind
@@ -139,16 +139,7 @@ export class Structures {
     lab(STRUCT_NAMES.shock, 90 * AU, 1, 3);
     lab(STRUCT_NAMES.hills, 20000 * AU, 2, 2, 'oort');
     lab(STRUCT_NAMES.oort, 100000 * AU, 3, 1, 'oort');
-    // moving groups, clusters and the molecular clouds: notes (the clouds are a few tens of parsecs across, small
-    // beside the distances they are seen over)
-    for (const [name, l, b, d] of GROUPS)
-      L.add({
-        text: name,
-        kind: 'cl',
-        pr: 6,
-        pos: sunAt(galacticToHelio(l, b, d)),
-        rule: (ctx) => ctx.s > 3 && ctx.s < 1500,
-      });
+    // the molecular clouds: notes (a few tens of parsecs across, small beside the distances they are seen over)
     for (const [name, l, b, d] of CRADLES)
       L.add({
         text: name,
@@ -157,6 +148,27 @@ export class Structures {
         pos: sunAt(galacticToHelio(l, b, d)),
         rule: (ctx) => on() && ctx.s > 60 && ctx.s < 6000,
       });
+  }
+
+  /**
+   * the clusters and moving groups near the Sun (notes): a cluster where the catalogue puts it (`clusters`: Hunt &
+   * Reffert name -> position relative to the Sun, from sky.json), a moving group at its literature position
+   */
+  addGroups(clusters: Map<string, number[]>) {
+    for (const [name, at] of GROUPS) {
+      const p = typeof at === 'string' ? clusters.get(at) : galacticToHelio(at[0], at[1], at[2]).toArray();
+      if (!p) {
+        console.warn('cluster not in sky.json', name, at);
+        continue;
+      }
+      this.engine.labels.add({
+        text: name,
+        kind: 'cl',
+        pr: 6,
+        pos: this.sunAt(new Vector3(p[0], p[1], p[2])),
+        rule: (ctx) => ctx.s > 3 && ctx.s < 1500,
+      });
+    }
   }
 
   /** shown at all (the switch in the panel) */

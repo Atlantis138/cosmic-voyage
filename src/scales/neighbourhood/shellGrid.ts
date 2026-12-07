@@ -1,7 +1,9 @@
 // The vertex layout of a `cosmic-voyage/shell@1` surface (docs/DATA-FORMAT.md): a longitude/latitude grid around the
 // Sun, `lat` rows from south to north of `lon` vertices each (longitude 0, step, 2 step, ...), closed by one vertex at
-// each Galactic pole: vertex 0 is the south pole, the last one the north pole. Directions are in the three.js axes of
-// the common frame (x to l = 0, y to the north Galactic pole, -z to l = 90).
+// each Galactic pole: vertex 0 is the south pole, the last one the north pole. The grid is laid out in heliocentric
+// Galactic (l, b); vertex positions are stored in the common frame (D65), so a frame direction is turned back into
+// Galactic before looking up its vertex.
+import { frameToGalactic } from '../../engine/core/frames';
 
 export interface ShellGrid {
   /** vertices per row (around in longitude) */
@@ -36,14 +38,15 @@ export function shellIndex(g: ShellGrid): Uint32Array {
   return out;
 }
 
-/** the vertex nearest to the direction (x, y, z) (need not be normalised) */
+/** the vertex nearest to the common-frame direction (x, y, z) (need not be normalised) */
 export function shellVertexAt(g: ShellGrid, x: number, y: number, z: number): number {
-  const r = Math.hypot(x, y, z) || 1;
-  const b = (Math.asin(Math.max(-1, Math.min(1, y / r))) * 180) / Math.PI;
+  const [gx, gy, gz] = frameToGalactic(x, y, z);
+  const r = Math.hypot(gx, gy, gz) || 1;
+  const b = (Math.asin(Math.max(-1, Math.min(1, gz / r))) * 180) / Math.PI;
   const row = Math.round((b + 90) / g.step) - 1;
   if (row < 0) return 0;
   if (row >= g.lat) return g.lon * g.lat + 1;
-  let l = (Math.atan2(-z, x) * 180) / Math.PI;
+  let l = (Math.atan2(gy, gx) * 180) / Math.PI;
   if (l < 0) l += 360;
   return 1 + row * g.lon + (Math.round(l / g.step) % g.lon);
 }

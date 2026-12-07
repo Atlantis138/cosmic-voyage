@@ -13,7 +13,7 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
 
 ## 通用约定
 
-- **坐标系**：astropy 的银心坐标系（太阳在 (−8122, 20.8, 0) pc 附近），three.js 轴向为 (X, Z, −Y)：X 从太阳指向银心，Y 指向银河北极。单位 pc。
+- **坐标系**：astropy 的银心坐标系（`Galactocentric` 默认参数，带倾角：人马座 A* 在原点，太阳在 (−8121.97, 20.8, 0) pc），three.js 轴向为 (X, Z, −Y)：X 从太阳指向银心，Y 指向银心坐标系的北极（与北银极差 0.147°）。单位 pc。管线一律用 `cvlib` 的换算函数（`galactic_to_frame`、`heliocentric_to_frame`、`galactic_vec_to_frame`），不自己写旋转（D65）。“相对太阳”的数据（`sun-relative`）用同一套轴向，只是原点在太阳。
 - 太阳系内的数据（小天体轨道、星历）用日心黄道 J2000 坐标系（卫星用母行星中心的 ICRF 轴向），单位 AU，由前端换算。
 - 清单里的 `schema` 字段标明格式与版本；读取器遇到不认识的主版本号应报错，而不是猜。
 
@@ -44,7 +44,9 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
           "files": [["nb_00.bin", 10000], ["nb_01.bin", 50000], ...],
           "method": "parallax",   // 测距方法：parallax / gspphot / pl / z ...
           "kind": "measured",     // measured / derived / illustrative
-          "lmean": 0.116          // 平均光度（以太阳为 1），用于亮度归一
+          "lmean": 0.116,         // 平均光度（以太阳为 1），用于亮度归一
+          "role": "census",       // 可选，恒星数据集：bright / census / single / sample（见下）
+          "shell": [30, 100]      // 可选：part 里的点离太阳的距离范围（pc，上限 null 表示不限）
         }
       ],
       "meta": { ... }             // 图层的选样条件等，读取器不依赖
@@ -54,7 +56,11 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
 }
 ```
 
-一个图层（layer）对应界面上的一个开关，可以由几个 part 组成（例如不同测距方法、不同权重的子样本）。
+一个图层（layer）对应界面上的一个开关，可以由几个 part 组成（例如不同测距方法、不同权重的子样本）。一个图层也可以分在几个数据集里：同一 id 的图层由界面一起开关（恒星的类型图层就分在 `gaia-dr4-galaxy` 与 `solar-neighbourhood` 两处）。
+
+**一星一条（D66）**：恒星数据集里每颗星只写一次。`role` 说明 part 里是什么：`bright` 比 G = 7 亮的全部恒星（实测颜色与亮度），`census` 100 pc 普查的全部恒星，`single` 其他整套收录的单颗星（温度高于 15 000 K 的热星），`sample` 抽样（每点代表 `weight` 颗星）。界面只在 `sample` 的点里挖掉 100 pc 内的部分（那里由普查代替），`bright` 与 `census` 不受点数预算限制。
+
+**按距离分壳（D66）**：一组点按离太阳的距离分成几个 part（`cvlib.shell_parts`，恒星数据集用 0、5、30、100、200、2000、1 万、5 万 pc 为界），每个 part 有自己的包围盒，从太阳看出去的方向误差不超过约 0.015°。
 
 ### 二进制记录
 
@@ -66,7 +72,7 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
 | 6 | uint8 | 颜色码 |
 | 7 | uint8 | 星等码 |
 
-量化步长是包围盒边长的 1/65535；例如 200 pc 的盒子约 0.003 pc。
+量化步长是包围盒边长的 1/65535；例如 200 pc 的盒子约 0.003 pc。要给某个点配标签时，用 `cvlib.dequantize` 算出它解码后的位置写进附表，标签就正好落在点上。
 
 ### 前缀即样本
 
@@ -175,7 +181,11 @@ Python 写入工具在 `pipeline/cvlib/`，各数据集的下载与构建脚本�
 
 ## 附表
 
-- 太阳邻域的 `sky.json`：星座连线 `constellations[{id, name, lines: [[x1,y1,z1,x2,y2,z2], ...], label: [x,y,z]}]`（相对太阳，pc）与亮星 `stars[[name, x, y, z, mag], ...]`。
+- 太阳邻域的 `sky.json`（相对太阳，pc；位置取自星点本身解码后的坐标，D66）：
+  - 星座连线 `constellations[{id, lines: [[x1,y1,z1,x2,y2,z2], ...], hips: [[HIP, HIP], ...], label: [x,y,z]}]`：连线来自 d3-celestial，顶点按依巴谷编号对到星点；少数没有星点的暗星用依巴谷位置；
+  - 亮星 `stars[[HIP, x, y, z, V], ...]`（V ≤ 6.5）：名字不在数据里，界面按 HIP 查 `src/content/strings/zh/stars.ts`；
+  - 近邻恒星 `near[[id, x, y, z, G], ...]`：20 pc 内的全部单颗星，id 是 Gaia DR4 source_id（字符串；只有依巴谷的写 `hip:<编号>`），名字在 `NEAR_STARS`；
+  - 疏散星团 `clusters[[名称, x, y, z], ...]`：Hunt & Reffert (2023) 中 500 pc 内的疏散星团（与 `open-clusters` 用同一组数值）。
 - 黑洞数据集清单的 `extras.systems`：每个系统 `[Gaia 名, x, y, z, 距离 pc, 黑洞质量 M☉, 轨道周期 天]`（位置为统一坐标系，pc），目前前端不读。
 - 宇宙网数据集的等值面、纤维、空洞等附加几何体，文件名写在清单的 `extras` 中。
 

@@ -5,7 +5,7 @@ title: 本地泡的泡壁
 kind: derived
 scales: [neighbourhood]
 order: 3
-data: { version: 2026-12-05-9ac08cc9 }
+data: { version: 2026-12-07-386f6d84 }
 summary: O’Neill 等人（2024）在 Edenhofer 等人（2024）的三维尘埃图上测出的本地泡泡壁：沿每个方向尘埃最浓处离太阳多远，以及泡壁里有多少尘埃。
 sources:
 

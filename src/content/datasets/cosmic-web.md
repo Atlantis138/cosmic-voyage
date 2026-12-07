@@ -5,7 +5,7 @@ title: 三维宇宙地图：星系与宇宙网
 kind: measured
 scales: [local-group, cosmic]
 order: 4
-data: { version: 2026-12-04-62f01fc0 }
+data: { version: 2026-12-07-7d6aade4 }
 summary: 本星系群、近邻星系、2M++、Cosmicflows-4、SDSS、DESI、BOSS/eBOSS 与类星体约 651 万条天体点记录，以及超星系团轮廓、宇宙纤维、空洞与宇宙微波背景。
 sources:
 
@@ -39,7 +39,7 @@ sources:
 
 ---
 
-这一数据集来自本站作者此前的“三维宇宙地图”页面（my-pages/cosmic-web/map3d），由 `pipeline/convert_legacy.py` 换算到秒差距并改写为 points@2 格式。宇宙学参数 H₀ = 70 km/s/Mpc、Ωm = 0.3，距离为共动距离。
+这一数据集来自本站作者此前的“三维宇宙地图”页面（my-pages/cosmic-web/map3d），由 `pipeline/convert_legacy.py` 换算到秒差距并改写为 points@2 格式；2026-12-07 起由 `pipeline/datasets/cosmic-web/retilt.py` 转到全站统一的银心坐标系（补上原先缺的 0.147° 倾角），点按离太阳的距离分组重新存储，没有重新计算。宇宙学参数 H₀ = 70 km/s/Mpc、Ωm = 0.3，距离为共动距离。
 
 ## 点数与红移来源
 

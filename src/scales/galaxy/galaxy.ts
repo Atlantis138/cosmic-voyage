@@ -78,9 +78,9 @@ interface GLayer extends LayerSpec {
 }
 
 // sizes: world size of a point (pc); share: budget share; tracer: exponent of the significance gain
+// Every star is in exactly one layer, by its type (D66): the naked-eye stars and the 100 pc census are parts of the
+// type layers (roles 'bright' and 'census'), next to the complete hot stars ('single') and the samples ('sample').
 const LAYERS: GLayer[] = [
-  { id: 'nb', size: 6, maxPx: 6, full: true },
-  { id: 'br', size: 12, maxPx: 6, full: true },
   { id: 'ob', size: 20, maxPx: 6, share: 4 },
   { id: 'ms', size: 12, maxPx: 6 },
   { id: 'md', size: 12, maxPx: 6 },
@@ -101,11 +101,20 @@ const OC = ['ocy', 'oco'];
 /** layers switched together in the panel (one row each) */
 export const GALAXY_GROUPS: Record<string, string[]> = { cl: ['gc', 'ocy', 'oco'] };
 const BY_ID: Record<string, GLayer> = Object.fromEntries(LAYERS.map((l) => [l.id, l]));
-/** ordinary stars: replaced by the 100 pc census inside its sphere */
+/** the star types (HR diagram): their sampled parts are replaced by the 100 pc census inside its sphere */
 const POPS = ['ob', 'ms', 'md', 'gi', 'wd'];
 const NB_R = 100;
-/** layers whose every point stands for many stars (no part draws single stars) */
+/** layers whose sampled points are thinned near the Sun (each stands for many stars) */
 const GLOW_ONLY = ['ms', 'md', 'gi', 'mc'];
+/** parts drawn complete whatever the budget: every naked-eye star, every star of the census */
+const FULL_ROLES = ['bright', 'census'];
+/** points that stand for many stars (the parts without a role are the Magellanic Clouds' sample) */
+const sampled = (p: PartManifest) => p.role === 'sample' || (!p.role && p.weight > 1.5);
+/** a scene focus that is not a layer: the stars within 100 pc, one point each (all types) */
+export const FOCUS_NEAR = 'nb';
+/** in the focus FOCUS_NEAR: the stars within 100 pc, one point each (the census and the nearer shells of the bright stars) */
+const within100 = (p: PartManifest) =>
+  p.role === 'census' || (p.role === 'bright' && !!p.shell && p.shell[1] !== null && p.shell[1] <= NB_R);
 /** the fraction of them drawn near the Sun */
 const GLOW_NEAR = 0.5;
 /** the sky is drawn from a cube map within this distance of the Sun (pc; about 10 000 AU) */
@@ -238,14 +247,18 @@ export class GalaxyModule implements SceneModule {
       mref: 4.67,
       hdr: engine.hdr,
       partSize: (_l: LayerSpec, p: PartManifest) => (p.weight > 100 ? 2.2 : 1),
+      partFull: (l: LayerSpec, p: PartManifest) => !!l.full || FULL_ROLES.includes(p.role || ''),
       onChange: () => engine.dirty(),
     };
     this.ds = new PointDataset({
       ...common,
       url: urls.galaxy,
-      layers: LAYERS.filter((l) => l.id !== 'nb' && !OC.includes(l.id)),
+      layers: LAYERS.filter((l) => !OC.includes(l.id)),
     });
-    this.nb = urls.neighbourhood ? new PointDataset({ ...common, url: urls.neighbourhood, layers: [BY_ID.nb] }) : null;
+    // the 100 pc census: the same type layers (switched together with the galaxy's, by id)
+    this.nb = urls.neighbourhood
+      ? new PointDataset({ ...common, url: urls.neighbourhood, layers: POPS.map((id) => BY_ID[id]) })
+      : null;
     this.oc = urls.clusters ? new PointDataset({ ...common, url: urls.clusters, layers: OC.map((id) => BY_ID[id]) }) : null;
     this.psr = urls.pulsars ? new PointDataset({ ...common, ramp: PSR_RAMP(), url: urls.pulsars, layers: [BY_ID.psr] }) : null;
     this.bh = urls.blackHoles ? new PointDataset({ ...common, ramp: BH_RAMP(), url: urls.blackHoles, layers: [BY_ID.bh] }) : null;
@@ -288,14 +301,15 @@ export class GalaxyModule implements SceneModule {
     let sw = 0;
     let sl = 0;
     for (const P of this.ds.parts)
-      if (POPS.includes(P.layer.spec.id)) {
+      if (POPS.includes(P.layer.spec.id) && P.m.role !== 'bright') {
         sw += P.m.weight * P.m.count;
         sl += P.m.weight * P.m.count * (P.m.lmean || 1);
       }
     this.lref = sw ? sl / sw : 1;
-    // the 100 pc census replaces the sampled ordinary stars inside its sphere
+    // the 100 pc census replaces the sampled ordinary stars inside its sphere (single stars are never cut out: the
+    // build puts each star in one part only)
     for (const P of this.ds.parts) {
-      if (!POPS.includes(P.layer.spec.id)) continue;
+      if (!POPS.includes(P.layer.spec.id) || !sampled(P.m)) continue;
       const u = P.mat.uniforms;
       (u.uHoleC.value as Vector3).copy(this.sun).sub(P.group.position);
       u.uHoleR.value = NB_R;
@@ -705,7 +719,7 @@ export class GalaxyModule implements SceneModule {
     const f = Math.min(1, Math.max(0, (this.engine.camera.fov - 50) / 16));
     const mx = 1 - 0.55 * f;
     const dpr = this.engine.dpr;
-    const holeK = this.nb && st.layers.nb !== false && this.nb.manifest ? 1 : 0;
+    const holeK = this.nb?.manifest ? 1 : 0;
     // density: the number of dots behind a pixel grows with the size of the view (like the galaxies' auto exposure)
     const densK = Math.min(3e4, Math.max(0.3, (9e4 / ctx.s) ** 1.8));
     const ln = lumNear(ctx.s);
@@ -714,7 +728,8 @@ export class GalaxyModule implements SceneModule {
         const L = P.layer.spec as GLayer;
         const u = P.mat.uniforms;
         const pp = P.perPoint();
-        const dim = st.focus.length && !st.focus.includes(L.id) ? FOCUS_DIM : 1;
+        const dim =
+          st.focus.length && !st.focus.includes(L.id) && !(st.focus.includes(FOCUS_NEAR) && within100(P.m)) ? FOCUS_DIM : 1;
         const fade = this.fade * P.layer.fade * (hdr ? 1 : 0.3) * dim;
         // records per drawn point (the budget may draw a subsample)
         const rpd = P.m.count / Math.max(1, P.drawn || P.m.count);
@@ -741,7 +756,7 @@ export class GalaxyModule implements SceneModule {
         u.uPx.value = ctx.pxScale;
         u.uMinPx.value = (L.minPx || 1.35) * dpr;
         u.uMaxPx.value = Math.max(u.uMinPx.value as number, L.maxPx * dpr * mx);
-        if (POPS.includes(L.id)) u.uHoleK.value = holeK;
+        if (POPS.includes(L.id) && sampled(P.m)) u.uHoleK.value = holeK;
       }
   }
 
@@ -775,8 +790,17 @@ export class GalaxyModule implements SceneModule {
       for (const d of this.datasets) {
         for (const L of d.layers.values()) {
           L.fade = on;
+          L.frac = fAll;
           const id = L.spec.id;
-          L.frac = (id === 'nb' ? Math.min(fAll, fNb) : POPS.includes(id) ? fPop : fAll) * (GLOW_ONLY.includes(id) ? fGlow : 1);
+          for (const P of L.parts) {
+            const r = P.m.role;
+            P.frac =
+              r === 'census'
+                ? Math.min(1, fNb / fAll)
+                : r === 'bright'
+                  ? 1
+                  : (POPS.includes(id) ? fPop / fAll : 1) * (GLOW_ONLY.includes(id) && sampled(P.m) ? fGlow : 1);
+          }
         }
         d.allocate();
       }
@@ -1005,10 +1029,17 @@ export class GalaxyModule implements SceneModule {
 
   /** stars drawn / in all (visible layers) */
   counts(): { id: string; drawn: number; count: number }[] {
-    const out: { id: string; drawn: number; count: number }[] = [];
+    // a type layer has parts in two datasets (the galaxy and the 100 pc census): one row per layer id
+    const out = new Map<string, { id: string; drawn: number; count: number }>();
     for (const d of this.datasets)
-      for (const L of d.layers.values()) if (L.parts.length) out.push({ id: L.spec.id, drawn: L.drawn, count: L.count });
-    return out;
+      for (const L of d.layers.values()) {
+        if (!L.parts.length) continue;
+        const c = out.get(L.spec.id) ?? { id: L.spec.id, drawn: 0, count: 0 };
+        c.drawn += L.drawn;
+        c.count += L.count;
+        out.set(L.spec.id, c);
+      }
+    return [...out.values()];
   }
 
   methods(id: string): string[] {

@@ -5,7 +5,7 @@ title: 拉德克利夫波的波形
 kind: derived
 scales: [neighbourhood]
 order: 3
-data: { version: 2026-12-05-04b17b45 }
+data: { version: 2026-12-07-d0e27304 }
 summary: Konietzka 等人（2024）按沿波分布的分子云与年轻星团的位置和运动，拟合出的拉德克利夫波三维波形。
 sources:
 

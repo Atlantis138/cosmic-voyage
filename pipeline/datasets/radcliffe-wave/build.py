@@ -4,8 +4,8 @@ usage: python datasets/radcliffe-wave/build.py <Radcliffe_Wave_best_fit_model_Ko
 
 The source is 1500 points along the fitted wave in heliocentric Galactic Cartesian coordinates (x to the Galactic
 centre, y to l = 90, z to the north Galactic pole; pc) with the model's present vertical velocity vz (km/s).  Every
-fifth point is kept (the curve is smooth on that scale) and written relative to the Sun in the three.js axes of the
-common frame, (x, z, -y), like the shell of `local-bubble` (docs/DATA-FORMAT.md, `cosmic-voyage/curve@1`).
+fifth point is kept (the curve is smooth on that scale) and written relative to the Sun in the axes of the common
+frame (cvlib.galactic_vec_to_frame, D65), like the shell of `local-bubble` (docs/DATA-FORMAT.md, `cosmic-voyage/curve@1`).
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from cvlib import publish, staging_dir  # noqa: E402
+from cvlib import galactic_vec_to_frame, publish, staging_dir  # noqa: E402
 
 DATASET = "radcliffe-wave"
 EVERY = 5
@@ -29,7 +29,8 @@ def main(src: str, out: str):
         raise ValueError(f"unexpected columns {list(t.columns)}")
     idx = np.unique(np.r_[np.arange(0, len(t), EVERY), len(t) - 1])
     t = t.iloc[idx]
-    pts = np.stack([t["x"], t["z"], -t["y"], t["vz"]], axis=1)
+    xyz = galactic_vec_to_frame(np.stack([t["x"], t["y"], t["z"]], axis=1))
+    pts = np.column_stack([xyz, t["vz"]])
     seg = np.linalg.norm(np.diff(pts[:, :3], axis=0), axis=1)
     d = np.linalg.norm(pts[:, :3], axis=1)
     root = Path(out)

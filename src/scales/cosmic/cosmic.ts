@@ -28,7 +28,7 @@ import {
 } from 'three';
 import { CMB_NAME, MW_NAME, VIEWS, ZOA_NAME } from '../../content/strings/zh/cosmic';
 import { COSMIC_RINGS, fmtGyr, zRing } from '../../content/strings/zh/units';
-import { galacticToHelio, radecToHelio, SUN } from '../../engine/core/frames';
+import { galacticToFrameQuaternion, galacticToHelio, radecToHelio, SUN } from '../../engine/core/frames';
 import { Store } from '../../engine/core/store';
 import { D2R, smoothstep } from '../../engine/core/units';
 import { type LayerSpec, PointDataset } from '../../engine/data/pointCloud';
@@ -383,6 +383,7 @@ export class CosmicModule implements SceneModule {
       }),
     );
     this.zoa.renderOrder = -3;
+    this.zoa.quaternion.copy(galacticToFrameQuaternion());
     this.root.add(this.zoa);
   }
 
@@ -531,6 +532,8 @@ export class CosmicModule implements SceneModule {
     };
     this.cmb = new Mesh(new SphereGeometry(this.ex.cmb.r, 160, 80), mat);
     this.cmb.position.copy(SUN);
+    // the map is laid out in Galactic coordinates (D65)
+    this.cmb.quaternion.copy(galacticToFrameQuaternion());
     this.cmb.renderOrder = -10;
     this.cmb.frustumCulled = false;
     this.root.add(this.cmb);

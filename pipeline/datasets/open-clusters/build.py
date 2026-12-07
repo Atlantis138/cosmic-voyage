@@ -34,13 +34,10 @@ for lid, sel in (("ocy", d.logAge50 < YOUNG), ("oco", d.logAge50 >= YOUNG)):
     col = np.clip(np.round((x.logAge50.to_numpy() - 6) / 4.2 * 255), 0, 255).astype(np.uint8)
     M = 2 - 2.5 * np.log10(np.maximum(x.N.to_numpy(), 1))
     mag = np.clip(np.round((16 - M) / 26 * 255), 0, 255).astype(np.uint8)
-    q, lo, hi = cvlib.quantize(pos)
-    files = cvlib.write_records(st, lid, q, np.stack([col, mag], 1))
     L = 10 ** (-0.4 * (M - 4.67))
-    layers[lid] = {"parts": [{
-        "weight": 1.0, "count": int(len(x)), "lo": lo, "hi": hi, "files": files, "method": "cluster", "kind": "measured",
-        "lmean": float(L.mean()),
-    }], "meta": {"age_max_yr" if lid == "ocy" else "age_min_yr": 4e7}}
+    parts, _ = cvlib.shell_parts(st, lid, pos, np.stack([col, mag], 1),
+                                 {"weight": 1.0, "method": "cluster", "kind": "measured", "lmean": float(L.mean())})
+    layers[lid] = {"parts": parts, "meta": {"age_max_yr" if lid == "ocy" else "age_min_yr": 4e7}}
     print(lid, len(x))
 cvlib.write_manifest(st, {
     "id": "open-clusters",

@@ -3,7 +3,7 @@ import { CHAPTERS, RAIL, SCENE_BY_ID, SCENES, type Scene, TOURS } from '../../sr
 import { VIEWS as CV } from '../../src/content/strings/zh/cosmic';
 import { VIEWS as GV } from '../../src/content/strings/zh/galaxy';
 import { COSMIC_LAYERS } from '../../src/scales/cosmic/cosmic';
-import { GALAXY_LAYER_IDS, GALAXY_LAYERS_ON } from '../../src/scales/galaxy/galaxy';
+import { FOCUS_NEAR, GALAXY_LAYER_IDS, GALAXY_LAYERS_ON } from '../../src/scales/galaxy/galaxy';
 import { NB_IDS, SOLAR_IDS } from '../../src/scales/solar/views';
 
 const VIEW_IDS = new Set([...SOLAR_IDS, ...NB_IDS, ...Object.keys(GV), ...Object.keys(CV)]);
@@ -24,13 +24,15 @@ describe('scenes', () => {
 
   it('only name layers that exist', () => {
     const all = new Set([...GALAXY_LAYER_IDS, ...COSMIC_LAYERS.map((l) => l.id)]);
-    for (const sc of SCENES)
-      for (const l of [...(sc.layers ?? []), ...(sc.extra ?? []), ...(sc.focus ?? [])])
-        expect(all, `${sc.id}: ${l}`).toContain(l);
+    for (const sc of SCENES) {
+      for (const l of [...(sc.layers ?? []), ...(sc.extra ?? [])]) expect(all, `${sc.id}: ${l}`).toContain(l);
+      for (const l of sc.focus ?? []) expect([...all, FOCUS_NEAR], `${sc.id}: ${l}`).toContain(l);
+    }
   });
 
   it('focus on layers they show', () => {
-    for (const sc of SCENES) for (const l of sc.focus ?? []) expect(shown(sc), `${sc.id}: ${l}`).toContain(l);
+    // the near-star focus takes the star-type layers (shown by default)
+    for (const sc of SCENES) for (const l of sc.focus ?? []) expect([...shown(sc), FOCUS_NEAR], `${sc.id}: ${l}`).toContain(l);
   });
 
   // what a scene's text talks about must be in the picture
