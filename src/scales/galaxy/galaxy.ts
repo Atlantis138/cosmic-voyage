@@ -29,7 +29,7 @@ import type { Engine, FrameContext, Landmark, SceneModule } from '../../engine/r
 import { rampTexture, rawColor } from '../../engine/render/ramps';
 import { SkyCache } from '../../engine/render/skyCache';
 import { type BrightnessState, eyeWeight, glowBoost, limitingMag } from '../brightness';
-import { absPos, goTo, type NamedView, sph } from '../common';
+import { absPos, goTo, type NamedView, PC_LY, sph } from '../common';
 import { DarkHalo } from './darkHalo';
 
 export interface GalaxyState {
@@ -53,6 +53,9 @@ export interface GalaxyState {
   /** the dark matter halo (derived, off by default) */
   dm: boolean;
 }
+
+/** 突出近邻恒星 acts within 50 light years (pc) of the camera, and only while the view scale is about that size */
+const NEAR_R = 50 / PC_LY;
 
 /** the light map eases in: about half inside the solar neighbourhood, full from a few kiloparsecs (seen from within
  * the disc, the whole Galaxy's light towards its centre would otherwise flare up during the passage from the eye) */
@@ -821,8 +824,9 @@ export class GalaxyModule implements SceneModule {
     const ml = this.mlim(s);
     const diff = GLOW_DIFF * glowBoost(s);
     const dpr = this.engine.dpr;
-    // the near-star emphasis eases in and out, and only acts on neighbourhood scales
-    const nt = st.near ? 1 - smoothstep(300, 1500, s) : 0;
+    // the near-star emphasis eases in and out, and only acts while the view is about the stars around the camera
+    // (within NEAR_R): seen from further out, the stars lifted around the camera only veiled the view
+    const nt = st.near ? 1 - smoothstep(NEAR_R, 2 * NEAR_R, s) : 0;
     this.nearK += Math.sign(nt - this.nearK) * Math.min(Math.abs(nt - this.nearK), (ctx.dt || 0.02) * 1.5);
     if (Math.abs(nt - this.nearK) > 1e-3) this.engine.dirty();
     const nearK = this.nearK;
@@ -835,8 +839,8 @@ export class GalaxyModule implements SceneModule {
         u.uDiff.value = diff;
         u.uS.value = 0.5 * s;
         u.uNear.value = nearK;
-        // at most ~100 light years (30 pc): further out the lifted stars only crowd the view
-        u.uNearR.value = Math.min(30, Math.max(10, 1.2 * s));
+        // at most 50 light years: further out the lifted stars only crowd the view
+        u.uNearR.value = Math.min(NEAR_R, Math.max(10, 1.2 * s));
         const m0 = L.minPx || 1.35;
         u.uMinPx.value = (m0 + (1.5 - m0) * w) * dpr;
       }

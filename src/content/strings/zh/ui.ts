@@ -117,7 +117,7 @@ export const UI = {
   timebar: '时间控制条',
   timebarTitle: '在太阳系里于右下角显示：倒流、暂停、快进、回到此刻',
   near: '突出近邻恒星',
-  nearTitle: '在太阳近邻：把附近暗弱的红矮星、白矮星提亮，远处背景调暗。“最近的恒星”等场景会自动打开',
+  nearTitle: '在恒星之间近看时：把身边 50 光年内暗弱的红矮星、白矮星提亮，远处背景调暗。“最近的恒星”场景会自动打开',
   sharpStars: '锐度（恒星）',
   sharpGalaxies: '锐度（星系）',
   fineBright: '亮度细调',
