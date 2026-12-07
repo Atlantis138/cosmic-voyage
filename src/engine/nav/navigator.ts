@@ -11,6 +11,7 @@ import { MOUSE, Quaternion, Spherical, TOUCH, Vector3 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { D2R, smoothstep } from '../core/units';
 import type { BodyHit, Engine } from '../render/engine';
+import { relaxFlyScale } from './flyScale';
 
 // Three's declarations omit the internal hooks called by its wheel, mouse and touch handlers.
 declare module 'three/examples/jsm/controls/OrbitControls.js' {
@@ -596,8 +597,7 @@ export class Navigator {
     else {
       cam.position.addScaledVector(this.vel, dt);
       const goal = Math.max(1e-14, this.engine.nearestLandmark() * 2);
-      const k = 1 - Math.exp((-this.vel.length() * dt) / Math.max(this.flyS * 0.3, 1e-14));
-      this.flyS = Math.exp(Math.log(this.flyS) + (Math.log(goal) - Math.log(this.flyS)) * k);
+      this.flyS = relaxFlyScale(this.flyS, goal, this.vel.length() * dt);
       act = true;
     }
     this.applyYawPitch();
